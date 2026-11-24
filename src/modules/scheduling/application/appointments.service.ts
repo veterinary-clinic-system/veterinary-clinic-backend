@@ -210,17 +210,20 @@ export class AppointmentsService {
 
     // Tin xác nhận không được làm hỏng một lịch hẹn ĐÃ lưu: lỗi nhà cung cấp đã nằm
     // trong DeliveryReport, còn lỗi bất ngờ (DB...) chỉ làm mất báo cáo, không mất lịch.
-    const notifications = await this.notificationsService
-      .confirmAppointment({
-        appointment,
-        recipientPhone: owner.phone,
-        recipientEmail: owner.email,
-        petName: pet.name,
-        branchName: branch.branchName,
-        branchAddress: branch.address,
-        serviceName: service.item?.itemName,
-      })
-      .catch(() => null);
+    const confirmationParams = {
+      appointment,
+      recipientPhone: owner.phone,
+      recipientEmail: owner.email,
+      petName: pet.name,
+      branchName: branch.branchName,
+      branchAddress: branch.address,
+      serviceName: service.item?.itemName,
+    };
+    const notifications = await (
+      appointment.status === AppointmentStatus.PENDING
+        ? this.notificationsService.notifyBookingReceived(confirmationParams)
+        : this.notificationsService.confirmAppointment(confirmationParams)
+    ).catch(() => null);
 
     if (
       appointment.commonSymptoms.length > 0 ||
@@ -570,7 +573,26 @@ export class AppointmentsService {
     }
 
     const updated = await this.findOne(id);
-    await this.notifyOwnerOfUpdate(updated, actor);
+    if (
+      appointment.status !== AppointmentStatus.CONFIRMED &&
+      updated.status === AppointmentStatus.CONFIRMED &&
+      actor.role !== Role.PET_OWNER
+    ) {
+      await this.notificationsService
+        .confirmAppointment({
+          appointment: updated,
+          recipientPhone: updated.pet.owner.phone,
+          recipientEmail: updated.pet.owner.email,
+          petName: updated.pet.name,
+          branchName: updated.branch.branchName,
+          branchAddress: updated.branch.address,
+          serviceName: updated.service?.item?.itemName,
+          isFollowUp: !!updated.parentAppointmentId,
+        })
+        .catch(() => null);
+    } else {
+      await this.notifyOwnerOfUpdate(updated, actor);
+    }
     this.realtimeGateway.emitAppointmentChanged({
       appointmentId: updated.id,
       branchId: updated.branchId,
@@ -645,7 +667,26 @@ export class AppointmentsService {
     await this.notificationsService.cancelPendingReminders(id);
 
     const updated = await this.findOne(id);
-    await this.notifyOwnerOfUpdate(updated, actor);
+    if (
+      appointment.status !== AppointmentStatus.CONFIRMED &&
+      updated.status === AppointmentStatus.CONFIRMED &&
+      actor.role !== Role.PET_OWNER
+    ) {
+      await this.notificationsService
+        .confirmAppointment({
+          appointment: updated,
+          recipientPhone: updated.pet.owner.phone,
+          recipientEmail: updated.pet.owner.email,
+          petName: updated.pet.name,
+          branchName: updated.branch.branchName,
+          branchAddress: updated.branch.address,
+          serviceName: updated.service?.item?.itemName,
+          isFollowUp: !!updated.parentAppointmentId,
+        })
+        .catch(() => null);
+    } else {
+      await this.notifyOwnerOfUpdate(updated, actor);
+    }
 
     if (status === AppointmentStatus.CANCELLED) {
       await this.staffNotificationsService.notify(this.dataSource.manager, {
@@ -676,6 +717,13 @@ export class AppointmentsService {
     const doctor = await this.doctorsRepository.findOne({ where: { id: dto.doctorId } });
     if (!doctor) {
       throw new BadRequestException('Không tìm thấy bác sĩ');
+    }
+
+    if (actor.role === Role.DOCTOR) {
+      const ownDoctor = await this.doctorsRepository.findOne({ where: { userId: actor.userId } });
+      if (!ownDoctor || ownDoctor.id !== doctor.id) {
+        throw new ForbiddenException('Bác sĩ chỉ có thể báo nghỉ cho lịch của chính mình');
+      }
     }
 
     const dayStart = new Date(`${dto.date}T00:00:00`);
@@ -756,6 +804,30 @@ export class AppointmentsService {
     }
 
     return { doctorBreakId: doctorBreak.id, total: affected.length, reassigned, unresolved };
+  }
+
+  async deleteDoctorAbsence(breakId: string, actor: AuthenticatedUser): Promise<void> {
+    const doctorBreak = await this.doctorBreaksRepository.findOne({ where: { id: breakId } });
+    if (!doctorBreak) {
+      throw new NotFoundException('Không tìm thấy lịch nghỉ');
+    }
+
+    if (actor.role === Role.DOCTOR) {
+      const ownDoctor = await this.doctorsRepository.findOne({ where: { userId: actor.userId } });
+      if (!ownDoctor || ownDoctor.id !== doctorBreak.doctorId) {
+        throw new ForbiddenException('Bác sĩ chỉ có thể hủy lịch nghỉ của chính mình');
+      }
+    }
+
+    const doctor = await this.doctorsRepository.findOne({ where: { id: doctorBreak.doctorId } });
+    await this.doctorBreaksRepository.remove(doctorBreak);
+    if (doctor) {
+      await this.availabilityService.invalidateDoctorDay(
+        doctorBreak.doctorId,
+        doctor.branchId,
+        new Date(`${doctorBreak.date}T00:00:00`),
+      );
+    }
   }
 
   private async findReplacementDoctor(
@@ -930,7 +1002,7 @@ export class AppointmentsService {
       .getExists();
 
     if (overlapping) {
-      throw new ConflictException('This time slot was just booked - please pick another one');
+      throw new ConflictException('Khung giờ này vừa được đặt — vui lòng chọn khung giờ khác');
     }
 
     const day = await this.availabilityService.getDoctorDayAvailability(
@@ -942,7 +1014,7 @@ export class AppointmentsService {
     const covered = slotsCovering(day.slots, startAt, endAt);
     if (!covered) {
       throw new BadRequestException(
-        "This time is outside the doctor's working hours or on a break",
+        'Thời gian này nằm ngoài giờ làm việc hoặc trong giờ nghỉ của bác sĩ',
       );
     }
 
@@ -950,10 +1022,10 @@ export class AppointmentsService {
       if (slot.status === SlotStatus.FREE) continue;
       if (slot.status === SlotStatus.BOOKED) {
         if (slot.appointmentId === excludeAppointmentId) continue;
-        throw new ConflictException('This time slot was just booked - please pick another one');
+        throw new ConflictException('Khung giờ này vừa được đặt — vui lòng chọn khung giờ khác');
       }
       throw new BadRequestException(
-        "This time is outside the doctor's working hours or on a break",
+        'Thời gian này nằm ngoài giờ làm việc hoặc trong giờ nghỉ của bác sĩ',
       );
     }
   }

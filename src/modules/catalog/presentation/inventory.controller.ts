@@ -56,7 +56,7 @@ export class InventoryController {
       batchNo: dto.batchNo,
       expiryDate: dto.expiryDate ?? null,
       quantity: dto.quantity,
-      costPrice: dto.costPrice ?? 0,
+      costPrice: dto.costPrice ?? dto.unitCost ?? 0,
       supplierId: dto.supplierId ?? null,
       type: InventoryTransactionType.PURCHASE,
       performedByUserId: actor.userId,

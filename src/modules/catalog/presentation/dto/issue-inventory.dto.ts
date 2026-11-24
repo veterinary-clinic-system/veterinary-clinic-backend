@@ -56,6 +56,12 @@ export class ReceiveInventoryDto {
   costPrice?: number;
 
   @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  unitCost?: number;
+
+  @IsOptional()
   @IsUUID()
   supplierId?: string;
 

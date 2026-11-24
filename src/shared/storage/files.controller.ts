@@ -53,7 +53,7 @@ export class FilesController {
       throw new BadRequestException('No file was uploaded');
     }
     if (!ALLOWED_MIME_TYPES.includes(file.mimetype)) {
-      throw new BadRequestException(`Unsupported file type: ${file.mimetype}`);
+      throw new BadRequestException(`Định dạng tệp không được hỗ trợ: ${file.mimetype}`);
     }
     const maxSize =
       fileCategory === FileCategory.SYMPTOM_VIDEO

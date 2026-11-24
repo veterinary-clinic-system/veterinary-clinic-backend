@@ -6,7 +6,7 @@ export class CreateSupplierDto {
   name: string;
 
   @IsOptional()
-  @Matches(/^0\d{9}$/, { message: 'Số điện thoại phải gồm 10 chữ số và bắt đầu bằng 0' })
+  @Matches(/^0\d{9,10}$/, { message: 'Số điện thoại phải gồm 10 hoặc 11 chữ số và bắt đầu bằng 0' })
   phone?: string;
 
   @IsOptional()

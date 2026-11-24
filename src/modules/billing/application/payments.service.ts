@@ -75,6 +75,17 @@ export class PaymentsService {
         }
       }
 
+      if (status === PaymentStatus.SUCCESS) {
+        await em.update(
+          Payment,
+          { invoiceId: invoice.id, status: PaymentStatus.PENDING },
+          {
+            status: PaymentStatus.FAILED,
+            note: 'Đã hủy giao dịch QR chờ do có thanh toán khác cho hóa đơn',
+          },
+        );
+      }
+
       const payment = await em.save(
         em.create(Payment, {
           invoiceId: invoice.id,
@@ -132,6 +143,17 @@ export class PaymentsService {
       if (params.amount > paidAmount) {
         throw new ConflictException(
           `Hoàn vượt số đã thu: đã thu ${paidAmount}, đang hoàn ${params.amount}`,
+        );
+      }
+
+      if (status === PaymentStatus.SUCCESS) {
+        await em.update(
+          Payment,
+          { invoiceId: invoice.id, status: PaymentStatus.PENDING },
+          {
+            status: PaymentStatus.FAILED,
+            note: 'Đã hủy giao dịch QR chờ do có thanh toán khác cho hóa đơn',
+          },
         );
       }
 

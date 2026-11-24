@@ -4,6 +4,7 @@ import { User } from '@/modules/identity/domain/entities/user.entity';
 
 /** Loại tin trong hộp thông báo của chủ nuôi (app VetCare). */
 export enum OwnerNotificationType {
+  APPOINTMENT_BOOKED = 'APPOINTMENT_BOOKED',
   APPOINTMENT_CONFIRMED = 'APPOINTMENT_CONFIRMED',
   APPOINTMENT_REMINDER = 'APPOINTMENT_REMINDER',
   APPOINTMENT_UPDATED = 'APPOINTMENT_UPDATED',

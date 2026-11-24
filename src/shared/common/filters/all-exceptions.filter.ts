@@ -87,13 +87,25 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const body = httpException.getResponse();
 
     if (typeof body === 'string') {
+      if (body.includes('Too Many Requests')) {
+        return 'Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.';
+      }
       return body;
     }
     if (typeof body === 'object' && body !== null) {
       const message = (body as Record<string, unknown>).message;
-      if (typeof message === 'string' || Array.isArray(message)) {
-        return message as string | string[];
+      if (typeof message === 'string') {
+        if (message.includes('Too Many Requests')) {
+          return 'Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.';
+        }
+        return message;
       }
+      if (Array.isArray(message)) {
+        return message as string[];
+      }
+    }
+    if (httpException.message.includes('Too Many Requests')) {
+      return 'Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.';
     }
     return httpException.message;
   }

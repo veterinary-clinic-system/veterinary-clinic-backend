@@ -105,19 +105,37 @@ export class OperationalReportsService {
   async getInventoryReport(branchId?: string): Promise<InventoryReport> {
     const [row] = await this.dataSource.query<[Record<string, string | null>]>(
       `
-      WITH stock AS (
+      WITH available AS (
+        SELECT inv."id" AS "inventoryItemId",
+               COALESCE(SUM(
+                 CASE
+                   WHEN b."deleted_at" IS NULL
+                    AND b."quantity" > 0
+                    AND (b."expiry_date" IS NULL OR b."expiry_date" > CURRENT_DATE)
+                   THEN b."quantity"
+                   ELSE 0
+                 END
+               ), 0)::int AS "availableQuantity"
+          FROM "inventory_items" inv
+          LEFT JOIN "inventory_batches" b ON b."inventory_item_id" = inv."id"
+         WHERE inv."deleted_at" IS NULL
+         GROUP BY inv."id"
+      ),
+      stock AS (
         SELECT inv."id",
-               inv."inventory_quantity" AS "quantity",
+               avail."availableQuantity" AS "quantity",
                COALESCE(pr."minimum_stock", me."minimum_stock", va."minimum_stock", 0) AS "minimum",
                (pr."id" IS NOT NULL) AS "isProduct",
                (me."id" IS NOT NULL) AS "isMedicine",
                (va."id" IS NOT NULL) AS "isVaccine"
           FROM "inventory_items" inv
+          JOIN available avail ON avail."inventoryItemId" = inv."id"
           JOIN "items" it ON it."id" = inv."item_id" AND it."deleted_at" IS NULL
           LEFT JOIN "products"    pr ON pr."item_id" = it."id" AND pr."deleted_at" IS NULL
           LEFT JOIN "medications" me ON me."item_id" = it."id" AND me."deleted_at" IS NULL
           LEFT JOIN "vaccines"    va ON va."item_id" = it."id" AND va."deleted_at" IS NULL
          WHERE inv."deleted_at" IS NULL AND inv."active" = true
+           AND it."item_type" != 'SERVICE'
            AND ($1::uuid IS NULL OR inv."branch_id" = $1::uuid)
       )
       SELECT
@@ -179,22 +197,16 @@ export class OperationalReportsService {
         JOIN "items" it ON it."id" = ii."item_id"
        WHERE ii."deleted_at" IS NULL
          AND i."status" IN ('PAID', 'PARTIALLY_PAID')
-         AND (i."created_at" AT TIME ZONE $6)::date BETWEEN $1::date AND $2::date
-         AND ($3::uuid IS NULL OR i."branch_id" = $3::uuid)
-         AND ($4::text IS NULL OR EXISTS (
+         AND EXISTS (
            SELECT 1 FROM "payments" filtered_payment
             WHERE filtered_payment."invoice_id" = i."id"
               AND filtered_payment."deleted_at" IS NULL
               AND filtered_payment."status" IN ('SUCCESS', 'REFUNDED')
-              AND filtered_payment."method"::text = $4::text
-         ))
-         AND ($5::uuid IS NULL OR EXISTS (
-           SELECT 1 FROM "payments" filtered_receiver
-            WHERE filtered_receiver."invoice_id" = i."id"
-              AND filtered_receiver."deleted_at" IS NULL
-              AND filtered_receiver."status" IN ('SUCCESS', 'REFUNDED')
-              AND filtered_receiver."received_by_user_id" = $5::uuid
-         ))
+              AND (filtered_payment."paid_at" AT TIME ZONE $6)::date BETWEEN $1::date AND $2::date
+              AND ($4::text IS NULL OR filtered_payment."method"::text = $4::text)
+              AND ($5::uuid IS NULL OR filtered_payment."received_by_user_id" = $5::uuid)
+         )
+         AND ($3::uuid IS NULL OR i."branch_id" = $3::uuid)
        GROUP BY it."id", it."code", it."item_name", it."itemType"
        ORDER BY SUM(ii."quantity") DESC, it."item_name" ASC
       `,
@@ -235,12 +247,13 @@ export class OperationalReportsService {
       `
       SELECT d."id"                                                    AS "doctorId",
              u."full_name"                                             AS "doctorName",
-             COUNT(*)::int                                             AS "examCount",
-             COUNT(*) FILTER (WHERE a."status" = 'NO_SHOW')::int        AS "noShowCount"
+             COUNT(*) FILTER (WHERE a."status" = 'COMPLETED')::int     AS "examCount",
+             COUNT(*) FILTER (WHERE a."status" = 'NO_SHOW')::int       AS "noShowCount"
         FROM "appointments" a
         JOIN "doctors" d ON d."id" = a."doctor_id"
         JOIN "users" u ON u."id" = d."user_id"
        WHERE a."deleted_at" IS NULL
+         AND a."status" != 'CANCELLED'
          AND a."start_at" < now()
          AND ($1::date IS NULL OR (a."start_at" AT TIME ZONE $4)::date >= $1::date)
          AND ($2::date IS NULL OR (a."start_at" AT TIME ZONE $4)::date <= $2::date)

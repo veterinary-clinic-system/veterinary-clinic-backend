@@ -64,13 +64,19 @@ export class ReportsController {
 
   @Get('sales/export')
   async exportSalesReport(@Query() query: ReportFilterDto, @Res() res: Response): Promise<void> {
+    const ITEM_TYPE_LABELS: Record<string, string> = {
+      MEDICATION: 'Thuốc',
+      SERVICE: 'Dịch vụ',
+      PRODUCT: 'Sản phẩm',
+      VACCINE: 'Vắc-xin',
+    };
     const rows = await this.operationalReportsService.getSalesReport(query);
     const csv = toCsv(
       ['Mã hàng', 'Tên hàng', 'Loại', 'Số lượng bán', 'Doanh thu'],
       rows.map((row) => [
         row.itemCode,
         row.itemName,
-        row.itemType,
+        ITEM_TYPE_LABELS[row.itemType] ?? row.itemType,
         row.quantitySold,
         row.totalRevenue,
       ]),
@@ -81,7 +87,7 @@ export class ReportsController {
       'Content-Disposition',
       `attachment; filename="bao-cao-ban-hang-${query.from}-${query.to}.csv"`,
     );
-    res.send(csv);
+    res.send(Buffer.from(csv, 'utf8'));
   }
 
   @Get('exam-volume-by-disease-group')

@@ -2,8 +2,10 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -212,6 +214,17 @@ export class AppointmentsController {
   @Post('doctor-absence')
   handleDoctorAbsence(@Body() dto: DoctorAbsenceDto, @CurrentUser() actor: AuthenticatedUser) {
     return this.appointmentsService.handleDoctorAbsence(dto, actor);
+  }
+
+  @RequirePermissions(Permission.APPOINTMENT_UPDATE)
+  @Audit({ action: AuditAction.DELETE, entity: 'DoctorBreak' })
+  @Delete('doctor-absence/:id')
+  @HttpCode(204)
+  deleteDoctorAbsence(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.appointmentsService.deleteDoctorAbsence(id, actor);
   }
 
   @RequirePermissions(Permission.APPOINTMENT_CREATE)

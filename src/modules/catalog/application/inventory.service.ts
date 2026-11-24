@@ -15,6 +15,7 @@ import {
   InventoryReferenceType,
   InventoryTransactionType,
 } from '@/shared/common/enums/inventory-transaction-type.enum';
+import { ItemType } from '@/shared/common/enums/item-type.enum';
 import { PaginatedResultDto } from '@/shared/common/dto/paginated-result.dto';
 import {
   AllocatableBatch,
@@ -118,7 +119,8 @@ export class InventoryService {
   async findAll(query: QueryInventoryDto): Promise<PaginatedResultDto<InventoryItem>> {
     const qb = this.inventoryRepository
       .createQueryBuilder('inventory')
-      .leftJoinAndSelect('inventory.item', 'item');
+      .leftJoinAndSelect('inventory.item', 'item')
+      .andWhere('item.itemType != :serviceType', { serviceType: ItemType.SERVICE });
 
     if (query.branchId) {
       qb.andWhere('inventory.branchId = :branchId', { branchId: query.branchId });
@@ -289,6 +291,9 @@ export class InventoryService {
     const inventoryItem = await this.ensureInventoryItem(em, params.itemId, params.branchId);
 
     const expiryDate = params.expiryDate ?? null;
+    if (expiryDate && expiryDate <= toDateOnly(new Date())) {
+      throw new BadRequestException('Không thể nhập lô hàng đã hết hạn sử dụng');
+    }
     let batch = await em.findOne(InventoryBatch, {
       where: { inventoryItemId: inventoryItem.id, batchNo: params.batchNo },
     });

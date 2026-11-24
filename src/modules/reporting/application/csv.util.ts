@@ -1,4 +1,4 @@
-const BOM = '﻿';
+const BOM = '\uFEFF';
 const CRLF = '\r\n';
 
 function escapeCell(value: string | number | null | undefined): string {

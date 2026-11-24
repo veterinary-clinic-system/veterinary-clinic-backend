@@ -357,8 +357,21 @@ export class AiChatAgentService {
     }
 
     if (triage || assessment) {
-      draft.awaiting = ['bookingConsent'];
+      const red = triage?.priorityColor === PriorityColor.RED;
       const blue = triage?.priorityColor === PriorityColor.BLUE;
+      if (red) {
+        return respond({
+          intent: 'TRIAGE',
+          reply:
+            `${assessment}\n\n` +
+            (clinicInfo ? `${clinicInfo}\n\n` : '') +
+            '🚨 Tình trạng tối khẩn — vui lòng đưa bé đến phòng khám gần nhất NGAY hoặc gọi hotline chi nhánh, không chờ đặt lịch.',
+          quickReplies: ['Danh sách chi nhánh'],
+          suggestBooking: false,
+          triage,
+        });
+      }
+      draft.awaiting = ['bookingConsent'];
       return respond({
         intent: 'TRIAGE',
         reply:

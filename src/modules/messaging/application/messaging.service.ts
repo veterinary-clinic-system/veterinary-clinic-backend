@@ -166,11 +166,16 @@ export class MessagingService {
       SELECT 1
       FROM appointments a
       JOIN pets p ON p.id = a.pet_id AND p.deleted_at IS NULL
-      JOIN doctors d ON d.id = a.doctor_id AND d.active = true AND d.deleted_at IS NULL
+      LEFT JOIN medical_records mr ON mr.appointment_id = a.id AND mr.deleted_at IS NULL
+      LEFT JOIN examinations ex ON ex.appointment_id = a.id AND ex.deleted_at IS NULL
+      JOIN doctors d ON d.id = $2 AND d.active = true AND d.deleted_at IS NULL
       WHERE p.owner_id = $1
-        AND a.doctor_id = $2
         AND a.deleted_at IS NULL
-        AND a.status = ANY($3::appointments_status_enum[])
+        AND (
+          (a.doctor_id = $2 AND a.status = ANY($3::appointments_status_enum[]))
+          OR mr.doctor_id = $2
+          OR ex.doctor_id = $2
+        )
       LIMIT 1
       `,
       [ownerUserId, doctorId, MESSAGING_ELIGIBLE_APPOINTMENT_STATUSES],
@@ -186,41 +191,77 @@ export class MessagingService {
       me.side === 'OWNER'
         ? await this.dataSource.query(
             `
+            WITH eligible AS (
+              SELECT a.doctor_id AS doctor_id, p.name AS pet_name, a.start_at
+              FROM appointments a
+              JOIN pets p ON p.id = a.pet_id AND p.deleted_at IS NULL
+              WHERE p.owner_id = $1
+                AND a.deleted_at IS NULL
+                AND a.status = ANY($2::appointments_status_enum[])
+              UNION ALL
+              SELECT mr.doctor_id AS doctor_id, p.name AS pet_name, a.start_at
+              FROM medical_records mr
+              JOIN appointments a ON a.id = mr.appointment_id AND a.deleted_at IS NULL
+              JOIN pets p ON p.id = a.pet_id AND p.deleted_at IS NULL
+              WHERE p.owner_id = $1
+                AND mr.deleted_at IS NULL
+              UNION ALL
+              SELECT ex.doctor_id AS doctor_id, p.name AS pet_name, a.start_at
+              FROM examinations ex
+              JOIN appointments a ON a.id = ex.appointment_id AND a.deleted_at IS NULL
+              JOIN pets p ON p.id = a.pet_id AND p.deleted_at IS NULL
+              WHERE p.owner_id = $1
+                AND ex.deleted_at IS NULL
+            )
             SELECT d.id AS counterpart_id, d.user_id AS counterpart_user_id,
                    d.full_name, d.avatar_url, NULL AS phone,
-                   array_agg(DISTINCT p.name ORDER BY p.name) AS pet_names,
-                   max(a.start_at) AS last_visit_at,
+                   array_agg(DISTINCT e.pet_name ORDER BY e.pet_name) AS pet_names,
+                   max(e.start_at) AS last_visit_at,
                    c.id AS conversation_id
-            FROM appointments a
-            JOIN pets p ON p.id = a.pet_id AND p.deleted_at IS NULL
-            JOIN doctors d ON d.id = a.doctor_id AND d.active = true AND d.deleted_at IS NULL
+            FROM eligible e
+            JOIN doctors d ON d.id = e.doctor_id AND d.active = true AND d.deleted_at IS NULL
             LEFT JOIN conversations c
-              ON c.owner_id = p.owner_id AND c.doctor_id = d.id AND c.deleted_at IS NULL
-            WHERE p.owner_id = $1
-              AND a.deleted_at IS NULL
-              AND a.status = ANY($2::appointments_status_enum[])
+              ON c.owner_id = $1 AND c.doctor_id = d.id AND c.deleted_at IS NULL
             GROUP BY d.id, c.id
-            ORDER BY max(a.start_at) DESC
+            ORDER BY max(e.start_at) DESC
             `,
             [me.userId, statuses],
           )
         : await this.dataSource.query(
             `
+            WITH eligible AS (
+              SELECT p.owner_id AS owner_id, p.name AS pet_name, a.start_at
+              FROM appointments a
+              JOIN pets p ON p.id = a.pet_id AND p.deleted_at IS NULL
+              WHERE a.doctor_id = $1
+                AND a.deleted_at IS NULL
+                AND a.status = ANY($2::appointments_status_enum[])
+              UNION ALL
+              SELECT p.owner_id AS owner_id, p.name AS pet_name, a.start_at
+              FROM medical_records mr
+              JOIN appointments a ON a.id = mr.appointment_id AND a.deleted_at IS NULL
+              JOIN pets p ON p.id = a.pet_id AND p.deleted_at IS NULL
+              WHERE mr.doctor_id = $1
+                AND mr.deleted_at IS NULL
+              UNION ALL
+              SELECT p.owner_id AS owner_id, p.name AS pet_name, a.start_at
+              FROM examinations ex
+              JOIN appointments a ON a.id = ex.appointment_id AND a.deleted_at IS NULL
+              JOIN pets p ON p.id = a.pet_id AND p.deleted_at IS NULL
+              WHERE ex.doctor_id = $1
+                AND ex.deleted_at IS NULL
+            )
             SELECT u.id AS counterpart_id, u.id AS counterpart_user_id,
                    u.full_name, u.avatar_url, u.phone,
-                   array_agg(DISTINCT p.name ORDER BY p.name) AS pet_names,
-                   max(a.start_at) AS last_visit_at,
+                   array_agg(DISTINCT e.pet_name ORDER BY e.pet_name) AS pet_names,
+                   max(e.start_at) AS last_visit_at,
                    c.id AS conversation_id
-            FROM appointments a
-            JOIN pets p ON p.id = a.pet_id AND p.deleted_at IS NULL
-            JOIN users u ON u.id = p.owner_id AND u.active = true AND u.deleted_at IS NULL
+            FROM eligible e
+            JOIN users u ON u.id = e.owner_id AND u.active = true AND u.deleted_at IS NULL
             LEFT JOIN conversations c
-              ON c.owner_id = u.id AND c.doctor_id = a.doctor_id AND c.deleted_at IS NULL
-            WHERE a.doctor_id = $1
-              AND a.deleted_at IS NULL
-              AND a.status = ANY($2::appointments_status_enum[])
+              ON c.owner_id = u.id AND c.doctor_id = $1 AND c.deleted_at IS NULL
             GROUP BY u.id, c.id
-            ORDER BY max(a.start_at) DESC
+            ORDER BY max(e.start_at) DESC
             `,
             [me.doctorId, statuses],
           );

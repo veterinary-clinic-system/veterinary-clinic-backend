@@ -75,12 +75,12 @@ export class AuthService {
       .getOne();
 
     if (!user || !user.passwordHash || !user.active) {
-      throw new UnauthorizedException('Invalid phone number or password');
+      throw new UnauthorizedException('Số điện thoại hoặc mật khẩu không đúng');
     }
 
     const passwordMatches = await bcrypt.compare(dto.password, user.passwordHash);
     if (!passwordMatches) {
-      throw new UnauthorizedException('Invalid phone number or password');
+      throw new UnauthorizedException('Số điện thoại hoặc mật khẩu không đúng');
     }
 
     this.auditRecorder.record({
@@ -104,7 +104,7 @@ export class AuthService {
         secret: this.configService.get<string>('jwt.refreshSecret'),
       });
     } catch {
-      throw new UnauthorizedException('Invalid or expired refresh token');
+      throw new UnauthorizedException('Phiên đăng nhập không hợp lệ hoặc đã hết hạn');
     }
 
     const tokenHash = this.hashToken(refreshToken);
@@ -114,11 +114,11 @@ export class AuthService {
     });
 
     if (!stored || stored.revokedAt || stored.tokenHash !== tokenHash) {
-      throw new UnauthorizedException('Refresh token has been revoked or reused');
+      throw new UnauthorizedException('Phiên đăng nhập đã hết hạn hoặc bị thu hồi, vui lòng đăng nhập lại');
     }
 
     if (stored.expiresAt.getTime() < Date.now()) {
-      throw new UnauthorizedException('Refresh token has expired');
+      throw new UnauthorizedException('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại');
     }
 
     const user = await this.usersRepository.findOne({ where: { id: payload.sub } });

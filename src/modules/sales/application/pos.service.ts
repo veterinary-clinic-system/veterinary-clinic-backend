@@ -330,7 +330,7 @@ export class PosService {
         }
       }
       if (shortages.length > 0) {
-        throw new ConflictException(`BR-09: không đủ tồn kho - ${shortages.join('; ')}`);
+        throw new ConflictException(`Không đủ tồn kho - ${shortages.join('; ')}`);
       }
 
       const priced = await Promise.all(
@@ -501,7 +501,7 @@ export class PosService {
     const available = await this.inventoryService.getAvailable(item.id, branchId, em);
     if (available < quantity) {
       throw new ConflictException(
-        `BR-09: "${item.itemName}" chỉ còn ${available} trong kho, không bán được ${quantity}`,
+        `"${item.itemName}" chỉ còn ${available} trong kho, không bán được ${quantity}`,
       );
     }
   }

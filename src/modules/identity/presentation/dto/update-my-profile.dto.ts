@@ -1,6 +1,8 @@
+import { Transform } from 'class-transformer';
 import {
   IsDateString,
   IsEmail,
+  IsNotEmpty,
   IsOptional,
   IsString,
   MaxLength,
@@ -12,7 +14,9 @@ import { IsNotFutureDate } from '@/shared/common/validation/is-not-future-date.v
 /** Chủ nuôi tự sửa hồ sơ. Số điện thoại là tên đăng nhập nên không đổi ở đây. */
 export class UpdateMyProfileDto {
   @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString({ message: 'Vui lòng nhập họ tên' })
+  @IsNotEmpty({ message: 'Họ tên không được để trống' })
   @MinLength(2, { message: 'Họ tên phải có ít nhất 2 ký tự' })
   @MaxLength(255, { message: 'Họ tên không được vượt quá 255 ký tự' })
   fullName?: string;

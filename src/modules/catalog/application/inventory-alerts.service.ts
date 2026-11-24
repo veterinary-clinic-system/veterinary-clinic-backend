@@ -131,16 +131,33 @@ export class InventoryAlertsService {
   private queryStockLevels(branchId?: string): Promise<InventoryAlertRow[]> {
     return this.dataSource.query(
       `
+      WITH available AS (
+        SELECT inv."id" AS "inventoryItemId",
+               COALESCE(SUM(
+                 CASE
+                   WHEN batch."deleted_at" IS NULL
+                    AND batch."quantity" > 0
+                    AND (batch."expiry_date" IS NULL OR batch."expiry_date" > CURRENT_DATE)
+                   THEN batch."quantity"
+                   ELSE 0
+                 END
+               ), 0)::int AS "availableQuantity"
+        FROM "inventory_items" inv
+        LEFT JOIN "inventory_batches" batch ON batch."inventory_item_id" = inv."id"
+        WHERE inv."deleted_at" IS NULL
+        GROUP BY inv."id"
+      )
       SELECT inv."id"                                                      AS "inventoryItemId",
              item."id"                                                     AS "itemId",
              item."code"                                                   AS "itemCode",
              item."item_name"                                              AS "itemName",
              inv."branch_id"                                               AS "branchId",
              branch."branch_name"                                          AS "branchName",
-             inv."inventory_quantity"                                      AS "quantity",
+             avail."availableQuantity"                                     AS "quantity",
              COALESCE(product."minimum_stock", medication."minimum_stock",
                       vaccine."minimum_stock", 0)                          AS "minimumStock"
       FROM "inventory_items" inv
+      JOIN available avail ON avail."inventoryItemId" = inv."id"
       JOIN "items" item ON item."id" = inv."item_id" AND item."deleted_at" IS NULL
       JOIN "branches" branch ON branch."id" = inv."branch_id"
       LEFT JOIN "products" product
@@ -151,11 +168,12 @@ export class InventoryAlertsService {
              ON vaccine."item_id" = item."id" AND vaccine."deleted_at" IS NULL
       WHERE inv."deleted_at" IS NULL
         AND inv."active" = true
+        AND item."item_type" != 'SERVICE'
         AND ($1::uuid IS NULL OR inv."branch_id" = $1::uuid)
-        AND inv."inventory_quantity" <= COALESCE(product."minimum_stock",
-                                                 medication."minimum_stock",
-                                                 vaccine."minimum_stock", 0)
-      ORDER BY inv."inventory_quantity" ASC, item."item_name" ASC
+        AND avail."availableQuantity" <= COALESCE(product."minimum_stock",
+                                                  medication."minimum_stock",
+                                                  vaccine."minimum_stock", 0)
+      ORDER BY avail."availableQuantity" ASC, item."item_name" ASC
       `,
       [branchId ?? null],
     );

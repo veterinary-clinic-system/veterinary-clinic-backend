@@ -76,6 +76,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const LAST_CALL_REMINDER_HOURS = 2;
 
 const SUBJECT_BY_TYPE: Record<NotificationType, string> = {
+  [NotificationType.APPOINTMENT_BOOKED]: 'Đã tiếp nhận yêu cầu đặt lịch',
   [NotificationType.APPOINTMENT_CONFIRMED]: 'Xác nhận lịch hẹn khám',
   [NotificationType.APPOINTMENT_REMINDER]: 'Nhắc lịch hẹn khám',
   [NotificationType.APPOINTMENT_UPDATED]: 'Lịch hẹn của bạn có thay đổi',
@@ -227,6 +228,29 @@ export class NotificationsService {
         error: n.errorMessage,
       })),
     };
+  }
+
+  /** Ghi nhận yêu cầu đặt lịch mới ở trạng thái PENDING (chờ phòng khám xác nhận). */
+  notifyBookingReceived(params: AppointmentConfirmationParams): Promise<DeliveryReport> {
+    const code = params.appointment.id.slice(0, 8).toUpperCase();
+    const kind = params.isFollowUp ? 'lịch TÁI KHÁM' : 'lịch hẹn khám';
+    const message =
+      `[VetCare] Đã tiếp nhận yêu cầu đặt ${kind} cho bé ${params.petName} (chờ phòng khám xác nhận).\n` +
+      `- Thời gian: ${formatAppointmentTime(params.appointment.startAt)}\n` +
+      `- Chi nhánh: ${params.branchName}` +
+      (params.branchAddress ? ` (${params.branchAddress})` : '') +
+      '\n' +
+      `- Dịch vụ: ${params.serviceName ?? 'Khám tổng quát'}\n` +
+      `- Mã lịch hẹn: #${code}\n` +
+      'Phòng khám sẽ xác nhận lịch hẹn trong thời gian sớm nhất.';
+
+    return this.notifyNow({
+      appointment: params.appointment,
+      type: NotificationType.APPOINTMENT_BOOKED,
+      recipientPhone: params.recipientPhone,
+      recipientEmail: params.recipientEmail,
+      message,
+    });
   }
 
   /** Xác nhận ngay khi đặt lịch (cả lịch khám thường lẫn lịch tái khám). */

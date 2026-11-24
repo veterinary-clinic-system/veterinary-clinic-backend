@@ -212,7 +212,7 @@ export class ExaminationsService {
   private assertRecordEditable(record: MedicalRecord): void {
     if (record.status === MedicalRecordStatus.COMPLETED) {
       throw new ConflictException(
-        'Hồ sơ bệnh án đã hoàn tất nên không thể chỉnh sửa phiếu khám (BR-08).',
+        'Hồ sơ bệnh án đã hoàn tất nên không thể chỉnh sửa phiếu khám.',
       );
     }
   }

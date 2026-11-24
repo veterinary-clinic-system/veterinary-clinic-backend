@@ -237,7 +237,7 @@ export class VaccinationsService {
           .join(', ');
         throw new ConflictException(
           `Vaccine "${vaccine.diseasePrevented}" ở chi nhánh này chỉ còn lô ĐÃ HẾT HẠN: ` +
-            `${detail}. Không được tiêm (BR-11) - huỷ lô hết hạn và nhập lô mới trước.`,
+            `${detail}. Không được tiêm - huỷ lô hết hạn và nhập lô mới trước.`,
         );
       }
     }

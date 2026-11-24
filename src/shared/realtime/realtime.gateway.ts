@@ -64,4 +64,20 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       this.logger.error('Failed to emit queue:changed', error);
     }
   }
+
+  /**
+   * Phát sự kiện cảnh báo khẩn cấp realtime khi có ca Đỏ (RED) vào hàng chờ
+   */
+  emitQueueEmergencyRed(data?: {
+    branchId?: string;
+    queueEntryId?: string;
+    petName?: string;
+    ticketNumber?: number;
+  }) {
+    try {
+      this.server?.emit('queue:emergency_red', data ?? {});
+    } catch (error) {
+      this.logger.error('Failed to emit queue:emergency_red', error);
+    }
+  }
 }

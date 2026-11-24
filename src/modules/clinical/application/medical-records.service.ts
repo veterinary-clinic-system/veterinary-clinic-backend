@@ -380,7 +380,7 @@ export class MedicalRecordsService {
   private assertEditable(record: MedicalRecord): void {
     if (record.status === MedicalRecordStatus.COMPLETED) {
       throw new ConflictException(
-        'Hồ sơ bệnh án đã hoàn tất nên không thể chỉnh sửa (BR-08). ' +
+        'Hồ sơ bệnh án đã hoàn tất nên không thể chỉnh sửa. ' +
           'Mọi thay đổi sau khi hoàn tất phải đi qua đường sửa có ghi nhật ký kiểm toán.',
       );
     }
@@ -397,7 +397,7 @@ export class MedicalRecordsService {
     throw new ConflictException(
       TERMINAL_APPOINTMENT_STATUSES.has(appointment.status)
         ? `Không thể mở hồ sơ bệnh án cho lịch hẹn đã ở trạng thái kết thúc ("${appointment.status}").`
-        : 'Chưa tiếp nhận thú cưng nên chưa thể mở hồ sơ bệnh án - vui lòng check-in tại quầy lễ tân trước (BR-06).',
+        : 'Chưa tiếp nhận thú cưng nên chưa thể mở hồ sơ bệnh án - vui lòng check-in tại quầy lễ tân trước.',
     );
   }
 

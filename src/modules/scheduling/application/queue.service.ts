@@ -157,6 +157,14 @@ export class QueueService implements OnApplicationBootstrap {
       queueDate: entry.queueDate,
       ticketNumber: entry.ticketNumber,
     });
+    if (entry.priorityColor === PriorityColor.RED) {
+      this.realtimeGateway.emitQueueEmergencyRed({
+        branchId: entry.branchId,
+        queueEntryId: entry.id,
+        petName: entry.pet?.name,
+        ticketNumber: entry.ticketNumber,
+      });
+    }
     this.realtimeGateway.emitAppointmentChanged({
       appointmentId: appointment.id,
       branchId: appointment.branchId,
@@ -235,6 +243,12 @@ export class QueueService implements OnApplicationBootstrap {
     }
 
     if (entry.priorityColor === PriorityColor.RED) {
+      this.realtimeGateway.emitQueueEmergencyRed({
+        branchId: entry.branchId,
+        queueEntryId: entry.id,
+        petName: entry.pet?.name,
+        ticketNumber: entry.ticketNumber,
+      });
       const preempted = await this.preemptForEmergency(entry, branchId, durationMinutes, actor);
       if (preempted) return preempted;
     }
@@ -243,6 +257,14 @@ export class QueueService implements OnApplicationBootstrap {
       queueDate: entry.queueDate,
       ticketNumber: entry.ticketNumber,
     });
+    if (entry.priorityColor === PriorityColor.RED) {
+      this.realtimeGateway.emitQueueEmergencyRed({
+        branchId: entry.branchId,
+        queueEntryId: entry.id,
+        petName: entry.pet?.name,
+        ticketNumber: entry.ticketNumber,
+      });
+    }
     this.realtimeGateway.emitAppointmentChanged({
       branchId: entry.branchId,
       doctorId: entry.doctorId ?? undefined,
@@ -394,6 +416,14 @@ export class QueueService implements OnApplicationBootstrap {
       queueDate: entry.queueDate,
       ticketNumber: entry.ticketNumber,
     });
+    if (entry.priorityColor === PriorityColor.RED) {
+      this.realtimeGateway.emitQueueEmergencyRed({
+        branchId: entry.branchId,
+        queueEntryId: entry.id,
+        petName: entry.pet?.name,
+        ticketNumber: entry.ticketNumber,
+      });
+    }
     this.realtimeGateway.emitAppointmentChanged({
       appointmentId: entry.appointmentId ?? undefined,
       branchId: entry.branchId,

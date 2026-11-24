@@ -110,7 +110,7 @@ export class PetsService {
   async findOneForActor(id: string, actor: AuthenticatedUser): Promise<Pet> {
     const pet = await this.loadPetOrThrow(id);
     if (actor.role === Role.PET_OWNER && pet.ownerId !== actor.userId) {
-      throw new ForbiddenException("You can only view your own pet's profile");
+      throw new ForbiddenException('Bạn chỉ có thể xem hồ sơ thú cưng của mình');
     }
     return pet;
   }

@@ -121,7 +121,7 @@ export class UsersController {
   @Patch('me/password')
   async updateMyPassword(@CurrentUser() actor: AuthenticatedUser, @Body() dto: UpdatePasswordDto) {
     await this.usersService.updatePassword(actor.userId, dto);
-    return { message: 'Password updated successfully' };
+    return { message: 'Đổi mật khẩu thành công' };
   }
 
   @Roles(Role.PET_OWNER)

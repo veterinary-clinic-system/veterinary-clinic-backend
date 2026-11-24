@@ -209,12 +209,12 @@ export class UsersService {
       .getOne();
 
     if (!user || !user.passwordHash) {
-      throw new UnauthorizedException('Current password is incorrect');
+      throw new UnauthorizedException('Mật khẩu hiện tại không đúng');
     }
 
     const matches = await bcrypt.compare(dto.currentPassword, user.passwordHash);
     if (!matches) {
-      throw new UnauthorizedException('Current password is incorrect');
+      throw new UnauthorizedException('Mật khẩu hiện tại không đúng');
     }
 
     user.passwordHash = await bcrypt.hash(dto.newPassword, BCRYPT_ROUNDS);

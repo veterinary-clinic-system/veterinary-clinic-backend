@@ -190,6 +190,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Permission[]> = {
     Permission.LABORATORY_VIEW,
     Permission.CATALOG_VIEW,
     Permission.INVENTORY_VIEW,
+    Permission.POS_SELL,
     Permission.INVOICE_VIEW,
     Permission.INVOICE_CREATE,
     Permission.PAYMENT_CREATE,
