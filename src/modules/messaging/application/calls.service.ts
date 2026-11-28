@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  InternalServerErrorException,
   Logger,
   NotFoundException,
   OnModuleDestroy,
@@ -10,7 +11,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { User } from '@/modules/identity/domain/entities/user.entity';
 import { CallSession } from '@/modules/messaging/domain/entities/call-session.entity';
 import { callLogText } from '@/modules/messaging/domain/message-preview';
@@ -53,6 +54,8 @@ interface ActiveCall {
   invitation: IncomingInvitation;
   /** Đã gửi push chuông (máy nào có app đều đổ chuông): kết thúc thì báo app tắt chuông. */
   rangViaPush: boolean;
+  /** Nonce ngẫu nhiên gắn riêng với từng cuộc gọi để tránh tiền tính toán declineToken. */
+  declineNonce: string;
 }
 
 export interface IncomingInvitation {
@@ -150,6 +153,9 @@ export class CallsService implements OnModuleDestroy {
       },
     };
 
+    const declineNonce = randomBytes(16).toString('hex');
+    const declineToken = this.declineToken(session.id, calleeUserId, declineNonce);
+
     const call: ActiveCall = {
       id: session.id,
       conversationId: session.conversationId,
@@ -163,6 +169,7 @@ export class CallsService implements OnModuleDestroy {
       ringTimer: null,
       invitation,
       rangViaPush: false,
+      declineNonce,
     };
     call.ringTimer = setTimeout(
       () => {
@@ -197,7 +204,7 @@ export class CallsService implements OnModuleDestroy {
           callerName,
           media: input.media,
           ringSeconds: String(Math.round(CALL_PUSH_RING_TIMEOUT_MS / 1000)),
-          declineToken: this.declineToken(session.id, calleeUserId),
+          declineToken,
         },
       })
       .catch((error: Error) => this.logger.warn(`Không gửi được push cuộc gọi: ${error.message}`));
@@ -257,7 +264,7 @@ export class CallsService implements OnModuleDestroy {
   async rejectWithToken(callId: string, token: string): Promise<void> {
     const call = this.active.get(callId);
     if (!call) return;
-    const expected = Buffer.from(this.declineToken(call.id, call.calleeUserId));
+    const expected = Buffer.from(this.declineToken(call.id, call.calleeUserId, call.declineNonce));
     const given = Buffer.from(token ?? '');
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
       throw new ForbiddenException('Mã từ chối cuộc gọi không hợp lệ');
@@ -266,11 +273,31 @@ export class CallsService implements OnModuleDestroy {
     await this.finish(call.id, CallStatus.REJECTED, 'REJECTED');
   }
 
-  private declineToken(callId: string, calleeUserId: string): string {
-    const secret = this.config.get<string>('jwt.accessSecret') ?? '';
-    return createHmac('sha256', secret)
-      .update(`call-decline:${callId}:${calleeUserId}`)
+  private declineToken(callId: string, calleeUserId: string, declineNonce: string): string {
+    const key = this.resolveDeclineSecret();
+    return createHmac('sha256', key)
+      .update(`call-decline:${callId}:${calleeUserId}:${declineNonce}`)
       .digest('hex');
+  }
+
+  private resolveDeclineSecret(): Buffer | string {
+    const configuredSecret =
+      this.readStringConfig('webrtc.callActionSecret') ||
+      this.readStringConfig('CALL_ACTION_SECRET');
+    if (configuredSecret) {
+      return configuredSecret;
+    }
+
+    const jwtSecret = this.readStringConfig('jwt.accessSecret');
+    if (!jwtSecret) {
+      throw new InternalServerErrorException('Thiếu cấu hình khóa ký mã từ chối cuộc gọi');
+    }
+    return createHmac('sha256', jwtSecret).update('call-decline-key').digest();
+  }
+
+  private readStringConfig(key: string): string {
+    const value = this.config.get<unknown>(key);
+    return typeof value === 'string' ? value.trim() : '';
   }
 
   async hangUp(userId: string, callId: string, reason: CallEndReason = 'HANGUP'): Promise<void> {

@@ -87,12 +87,12 @@ export class PosService {
   async createCart(dto: CreateCartDto, staffUserId?: string): Promise<CartView> {
     const branch = await this.branchesRepository.findOne({ where: { id: dto.branchId } });
     if (!branch) {
-      throw new BadRequestException('Branch not found');
+      throw new BadRequestException('Không tìm thấy chi nhánh');
     }
     if (dto.customerId) {
       const customer = await this.usersRepository.findOne({ where: { id: dto.customerId } });
       if (!customer) {
-        throw new BadRequestException('Customer not found');
+        throw new BadRequestException('Không tìm thấy khách hàng');
       }
     }
 
@@ -291,7 +291,7 @@ export class PosService {
   async abandon(cartId: string): Promise<CartView> {
     const cart = await this.cartsRepository.findOne({ where: { id: cartId } });
     if (!cart) {
-      throw new NotFoundException('Cart not found');
+      throw new NotFoundException('Không tìm thấy giỏ hàng');
     }
     if (cart.status !== CartStatus.OPEN) {
       throw new ConflictException(`Giỏ hàng đang ở trạng thái ${cart.status}, không huỷ được`);
@@ -310,7 +310,7 @@ export class PosService {
 
       const cart = await em.findOne(Cart, { where: { id: cartId }, relations: ['items'] });
       if (!cart) {
-        throw new NotFoundException('Cart not found');
+        throw new NotFoundException('Không tìm thấy giỏ hàng');
       }
       if (cart.status !== CartStatus.OPEN) {
         throw new ConflictException(
@@ -448,7 +448,7 @@ export class PosService {
       relations: CART_DETAIL_RELATIONS,
     });
     if (!cart) {
-      throw new NotFoundException('Cart not found');
+      throw new NotFoundException('Không tìm thấy giỏ hàng');
     }
 
     const stockCheck: CartItemStock[] = [];
@@ -509,7 +509,7 @@ export class PosService {
   private async loadOpenCart(em: EntityManager, cartId: string): Promise<Cart> {
     const cart = await em.findOne(Cart, { where: { id: cartId } });
     if (!cart) {
-      throw new NotFoundException('Cart not found');
+      throw new NotFoundException('Không tìm thấy giỏ hàng');
     }
     if (cart.status !== CartStatus.OPEN) {
       throw new ConflictException(
@@ -522,7 +522,7 @@ export class PosService {
   private async loadSellableItem(em: EntityManager, itemId: string): Promise<Item> {
     const item = await em.findOne(Item, { where: { id: itemId } });
     if (!item) {
-      throw new NotFoundException('Item not found');
+      throw new NotFoundException('Không tìm thấy mặt hàng');
     }
     if (!item.active) {
       throw new ConflictException(`"${item.itemName}" đã ngừng kinh doanh`);

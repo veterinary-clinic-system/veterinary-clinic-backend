@@ -79,13 +79,42 @@ const DEFAULT_MESSAGE_TRANSLATIONS: Array<[RegExp, (m: RegExpMatchArray) => stri
     (m) => `Nội dung phải có ít nhất ${m[1]} ký tự.`,
   ],
   [/^\S+ should not be empty$/, () => 'Vui lòng nhập đầy đủ thông tin bắt buộc.'],
+  [/^\S+ should not be null or undefined$/, () => 'Vui lòng nhập đầy đủ thông tin bắt buộc.'],
+  [/^\S+ must be a valid phone number$/, () => 'Số điện thoại không đúng định dạng.'],
+  [/^\S+ must be a string$/, () => 'Giá trị phải là chuỗi ký tự.'],
+  [/^\S+ must be an integer number$/, () => 'Giá trị phải là số nguyên.'],
+  [
+    /^\S+ must be a number conforming to the specified constraints$/,
+    () => 'Giá trị phải là số hợp lệ.',
+  ],
+  [/^\S+ must be a positive number$/, () => 'Giá trị phải lớn hơn 0.'],
+  [/^\S+ must be a boolean value$/, () => 'Giá trị phải là kiểu đúng/sai.'],
+  [/^\S+ must be an array$/, () => 'Giá trị phải là danh sách.'],
+  [/^\S+ must be an object$/, () => 'Giá trị phải là đối tượng hợp lệ.'],
+  [/^\S+ must be a non-empty object$/, () => 'Dữ liệu gửi lên không được để trống.'],
+  [
+    /^\S+ must be one of the following values(?::.*)?$/,
+    () => 'Giá trị không nằm trong danh sách cho phép.',
+  ],
   [/^\S+ must not be less than (-?[\d.]+)$/, (m) => `Giá trị phải từ ${m[1]} trở lên.`],
   [/^\S+ must not be greater than (-?[\d.]+)$/, (m) => `Giá trị không được vượt quá ${m[1]}.`],
   [/^\S+ must be a UUID$/, () => 'Mã định danh không hợp lệ.'],
   [/^\S+ must be an email$/, () => 'Email không hợp lệ.'],
+  [/^\S+ must be a URL address$/, () => 'Đường dẫn URL không hợp lệ.'],
+  [/^\S+ must contain at least (\d+) elements$/, (m) => `Phải có ít nhất ${m[1]} mục.`],
   [/^\S+ must contain no more than (\d+) elements$/, (m) => `Chỉ được gửi tối đa ${m[1]} mục.`],
   [/^\S+ must be a valid ISO 8601 date string$/, () => 'Ngày giờ không hợp lệ.'],
+  [/^\S+ must match .+ regular expression$/, () => 'Định dạng dữ liệu không hợp lệ.'],
   [/^property \S+ should not exist$/, () => 'Dữ liệu gửi lên có trường không hợp lệ.'],
+  [/^each value in \S+ must be a UUID$/, () => 'Danh sách chứa mã định danh không hợp lệ.'],
+  [
+    /^each value in \S+ must be a string$/,
+    () => 'Mỗi phần tử trong danh sách phải là chuỗi ký tự.',
+  ],
+  [
+    /^each value in \S+ must be one of the following values(?::.*)?$/,
+    () => 'Danh sách chứa giá trị không hợp lệ.',
+  ],
 ];
 
 export function translateDefaultMessage(message: string): string {

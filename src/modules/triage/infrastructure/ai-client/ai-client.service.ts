@@ -86,7 +86,7 @@ export class AiClientService {
         `veterinary-clinic-ai call to ${path} failed: ${axiosError.response?.status ?? 'network'} ${axiosError.message}` +
           (detail ? ` - ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''),
       );
-      throw new ServiceUnavailableException('The AI pre-screening service is unavailable');
+      throw new ServiceUnavailableException('Dịch vụ sàng lọc AI hiện tạm ngưng hoạt động');
     }
   }
 }

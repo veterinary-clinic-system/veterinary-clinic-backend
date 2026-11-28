@@ -31,7 +31,7 @@ export class ItemsService {
   async findOne(id: string): Promise<Item> {
     const item = await this.itemsRepository.findOne({ where: { id } });
     if (!item) {
-      throw new NotFoundException('Item not found');
+      throw new NotFoundException('Không tìm thấy mặt hàng');
     }
     return item;
   }

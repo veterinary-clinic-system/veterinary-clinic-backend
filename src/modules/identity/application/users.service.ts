@@ -69,12 +69,12 @@ export class UsersService {
   async create(dto: CreateUserDto): Promise<User> {
     const existingPhone = await this.usersRepository.findOne({ where: { phone: dto.phone } });
     if (existingPhone) {
-      throw new ConflictException('This phone number is already in use');
+      throw new ConflictException('Số điện thoại này đã được sử dụng');
     }
     if (dto.email) {
       const existingEmail = await this.usersRepository.findOne({ where: { email: dto.email } });
       if (existingEmail) {
-        throw new ConflictException('This email is already in use');
+        throw new ConflictException('Email này đã được sử dụng');
       }
     }
 
@@ -82,11 +82,11 @@ export class UsersService {
     if (branchId) {
       const branch = await this.branchesRepository.findOne({ where: { id: branchId } });
       if (!branch) {
-        throw new BadRequestException('Branch not found');
+        throw new BadRequestException('Không tìm thấy chi nhánh');
       }
     }
     if (BRANCH_SCOPED_ROLES.includes(dto.role) && !branchId) {
-      throw new BadRequestException(`branchId is required for ${dto.role} accounts`);
+      throw new BadRequestException(`Vai trò ${dto.role} bắt buộc phải gán chi nhánh`);
     }
 
     const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
@@ -147,7 +147,7 @@ export class UsersService {
   async findOne(id: string): Promise<User> {
     const user = await this.usersRepository.findOne({ where: { id } });
     if (!user) {
-      throw new NotFoundException('User not found');
+      throw new NotFoundException('Không tìm thấy người dùng');
     }
     return user;
   }
@@ -158,7 +158,7 @@ export class UsersService {
     if (dto.email !== undefined && dto.email !== user.email) {
       const existing = await this.usersRepository.findOne({ where: { email: dto.email } });
       if (existing && existing.id !== id) {
-        throw new ConflictException('This email is already in use');
+        throw new ConflictException('Email này đã được sử dụng');
       }
     }
 
@@ -169,7 +169,7 @@ export class UsersService {
       } else {
         const branch = await this.branchesRepository.findOne({ where: { id: dto.branchId } });
         if (!branch) {
-          throw new BadRequestException('Branch not found');
+          throw new BadRequestException('Không tìm thấy chi nhánh');
         }
         branchId = dto.branchId;
       }
@@ -196,7 +196,7 @@ export class UsersService {
       relations: ['doctorProfile'],
     });
     if (!user) {
-      throw new NotFoundException('User not found');
+      throw new NotFoundException('Không tìm thấy người dùng');
     }
     return user;
   }
@@ -260,7 +260,7 @@ export class UsersService {
       .where('user.id = :id', { id: userId })
       .getOne();
     if (!user) {
-      throw new NotFoundException('User not found');
+      throw new NotFoundException('Không tìm thấy người dùng');
     }
     if (user.role !== Role.PET_OWNER) {
       throw new ForbiddenException('Tài khoản nhân viên do quản trị viên quản lý');
@@ -374,7 +374,7 @@ export class UsersService {
       .getOne();
 
     if (!doctor) {
-      throw new NotFoundException('Doctor not found');
+      throw new NotFoundException('Không tìm thấy bác sĩ');
     }
     return this.toPublicDoctor(doctor);
   }
@@ -385,7 +385,7 @@ export class UsersService {
     if (dto.branchId !== undefined) {
       const branch = await this.branchesRepository.findOne({ where: { id: dto.branchId } });
       if (!branch) {
-        throw new BadRequestException('Branch not found');
+        throw new BadRequestException('Không tìm thấy chi nhánh');
       }
     }
 
@@ -413,7 +413,7 @@ export class UsersService {
     await this.findDoctorEntity(doctorId);
 
     if (dto.startTime >= dto.endTime) {
-      throw new BadRequestException('startTime must be before endTime');
+      throw new BadRequestException('Giờ bắt đầu phải trước giờ kết thúc');
     }
 
     const shift = this.doctorShiftsRepository.create({
@@ -428,13 +428,13 @@ export class UsersService {
   async updateDoctorShift(shiftId: string, dto: UpdateDoctorShiftDto): Promise<DoctorShift> {
     const shift = await this.doctorShiftsRepository.findOne({ where: { id: shiftId } });
     if (!shift) {
-      throw new NotFoundException('Doctor shift not found');
+      throw new NotFoundException('Không tìm thấy ca làm việc của bác sĩ');
     }
 
     const startTime = dto.startTime ?? shift.startTime;
     const endTime = dto.endTime ?? shift.endTime;
     if (startTime >= endTime) {
-      throw new BadRequestException('startTime must be before endTime');
+      throw new BadRequestException('Giờ bắt đầu phải trước giờ kết thúc');
     }
 
     Object.assign(shift, {
@@ -449,7 +449,7 @@ export class UsersService {
   async deleteDoctorShift(shiftId: string): Promise<void> {
     const result = await this.doctorShiftsRepository.delete(shiftId);
     if (result.affected === 0) {
-      throw new NotFoundException('Doctor shift not found');
+      throw new NotFoundException('Không tìm thấy ca làm việc của bác sĩ');
     }
   }
 
@@ -465,7 +465,7 @@ export class UsersService {
     await this.findDoctorEntity(doctorId);
 
     if (dto.startTime >= dto.endTime) {
-      throw new BadRequestException('startTime must be before endTime');
+      throw new BadRequestException('Giờ bắt đầu phải trước giờ kết thúc');
     }
 
     const doctorBreak = this.doctorBreaksRepository.create({
@@ -481,14 +481,14 @@ export class UsersService {
   async deleteDoctorBreak(breakId: string): Promise<void> {
     const result = await this.doctorBreaksRepository.delete(breakId);
     if (result.affected === 0) {
-      throw new NotFoundException('Doctor break not found');
+      throw new NotFoundException('Không tìm thấy lịch nghỉ của bác sĩ');
     }
   }
 
   private async findDoctorEntity(id: string): Promise<Doctor> {
     const doctor = await this.doctorsRepository.findOne({ where: { id }, relations: ['branch'] });
     if (!doctor) {
-      throw new NotFoundException('Doctor not found');
+      throw new NotFoundException('Không tìm thấy bác sĩ');
     }
     return doctor;
   }

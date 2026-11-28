@@ -1,4 +1,10 @@
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { createHmac } from 'crypto';
+import {
+  ConflictException,
+  ForbiddenException,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Role } from '@/shared/common/enums/role.enum';
 import { CallMedia, CallStatus } from '@/shared/common/enums/messaging.enum';
 import { AuthenticatedUser } from '@/shared/common/interfaces/authenticated-user.interface';
@@ -18,7 +24,7 @@ const DOCTOR: AuthenticatedUser = {
   branchId: 'branch-1',
 };
 
-function setup() {
+function setup(configOverrides?: Record<string, unknown>) {
   const sessions = new Map<string, Record<string, unknown>>();
   let seq = 0;
   const calls = {
@@ -63,9 +69,14 @@ function setup() {
     isUserOnline: jest.fn().mockReturnValue(true),
   };
   const config = {
-    get: jest.fn((key: string) =>
-      key === 'jwt.accessSecret' ? 'test-secret' : [{ urls: ['stun:stun.l.google.com:19302'] }],
-    ),
+    get: jest.fn((key: string) => {
+      if (configOverrides && key in configOverrides) {
+        return configOverrides[key];
+      }
+      return key === 'jwt.accessSecret'
+        ? 'test-secret'
+        : [{ urls: ['stun:stun.l.google.com:19302'] }];
+    }),
   };
   const push = {
     sendToUser: jest.fn().mockResolvedValue(undefined),
@@ -315,6 +326,78 @@ describe('CallsService', () => {
     expect(sessions.get(callId)).toMatchObject({
       status: CallStatus.ENDED,
       endReason: 'DISCONNECTED',
+    });
+  });
+
+  describe('BUG-16a: declineToken hardening', () => {
+    it('ưu tiên khóa riêng webrtc.callActionSecret và gắn declineNonce ngẫu nhiên cho từng cuộc gọi', async () => {
+      const { service, push } = setup({
+        'webrtc.callActionSecret': 'dedicated-call-action-secret-32-chars',
+        'jwt.accessSecret': 'jwt-access-secret-value',
+      });
+      const first = await service.invite(DOCTOR, 'sock-doctor', {
+        conversationId: 'conv-1',
+        media: CallMedia.AUDIO,
+      });
+      const active = service.findActiveCallOf(DOCTOR.userId)!;
+      const firstToken = (push.sendToUser.mock.calls[0][1] as { data: { declineToken: string } })
+        .data.declineToken;
+
+      const expectedWithDedicated = createHmac('sha256', 'dedicated-call-action-secret-32-chars')
+        .update(`call-decline:${first.callId}:${OWNER.userId}:${active.declineNonce}`)
+        .digest('hex');
+      expect(firstToken).toBe(expectedWithDedicated);
+
+      await service.rejectWithToken(first.callId, firstToken);
+      expect(service.findActiveCallOf(DOCTOR.userId)).toBeUndefined();
+    });
+
+    it('fallback sang khóa dẫn xuất HMAC(jwt.accessSecret, "call-decline-key") khi không có CALL_ACTION_SECRET', async () => {
+      const { service, push } = setup({
+        'webrtc.callActionSecret': undefined,
+        CALL_ACTION_SECRET: undefined,
+        'jwt.accessSecret': 'jwt-access-secret-value',
+      });
+      const { callId } = await service.invite(DOCTOR, 'sock-doctor', {
+        conversationId: 'conv-1',
+        media: CallMedia.AUDIO,
+      });
+      const active = service.findActiveCallOf(DOCTOR.userId)!;
+      const issued = (push.sendToUser.mock.calls[0][1] as { data: { declineToken: string } }).data
+        .declineToken;
+
+      const derivedKey = createHmac('sha256', 'jwt-access-secret-value')
+        .update('call-decline-key')
+        .digest();
+      const expected = createHmac('sha256', derivedKey)
+        .update(`call-decline:${callId}:${OWNER.userId}:${active.declineNonce}`)
+        .digest('hex');
+      const legacyRaw = createHmac('sha256', 'jwt-access-secret-value')
+        .update(`call-decline:${callId}:${OWNER.userId}`)
+        .digest('hex');
+
+      expect(issued).toBe(expected);
+      expect(issued).not.toBe(legacyRaw);
+      await expect(service.rejectWithToken(callId, legacyRaw)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      await expect(service.rejectWithToken(callId, issued)).resolves.toBeUndefined();
+    });
+
+    it('fail-closed khi cả CALL_ACTION_SECRET và jwt.accessSecret đều rỗng (không tạo timer rò rỉ)', async () => {
+      const { service } = setup({
+        'webrtc.callActionSecret': '',
+        CALL_ACTION_SECRET: '',
+        'jwt.accessSecret': '',
+      });
+
+      await expect(
+        service.invite(DOCTOR, 'sock-doctor', {
+          conversationId: 'conv-1',
+          media: CallMedia.AUDIO,
+        }),
+      ).rejects.toBeInstanceOf(InternalServerErrorException);
+      expect(service.findActiveCallOf(DOCTOR.userId)).toBeUndefined();
     });
   });
 });

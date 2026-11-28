@@ -29,6 +29,7 @@ import {
 import { AuthenticatedUser } from '@/shared/common/interfaces/authenticated-user.interface';
 import { CreateVaccinationDto } from '@/modules/clinical/presentation/dto/create-vaccination.dto';
 import { QueryVaccinationsDueDto } from '@/modules/clinical/presentation/dto/query-vaccinations-due.dto';
+import { lockEditableMedicalRecord } from './medical-record-guard.util';
 
 const DETAIL_RELATIONS = ['vaccine', 'vaccine.item', 'doctor', 'doctor.user'];
 
@@ -73,12 +74,12 @@ export class VaccinationsService {
     const vaccinationId = await this.dataSource.transaction(async (em) => {
       const pet = await em.findOne(Pet, { where: { id: dto.petId } });
       if (!pet) {
-        throw new NotFoundException('Pet not found');
+        throw new NotFoundException('Không tìm thấy thú cưng');
       }
 
       const vaccine = await em.findOne(Vaccine, { where: { id: dto.vaccineId } });
       if (!vaccine) {
-        throw new NotFoundException('Vaccine not found');
+        throw new NotFoundException('Không tìm thấy vắc-xin');
       }
       if (!vaccine.active) {
         throw new ConflictException('Vaccine này đã ngừng sử dụng, không ghi nhận mũi tiêm được');
@@ -144,7 +145,7 @@ export class VaccinationsService {
       relations: DETAIL_RELATIONS,
     });
     if (!vaccination) {
-      throw new NotFoundException('Vaccination not found');
+      throw new NotFoundException('Không tìm thấy bản ghi tiêm phòng');
     }
     return this.toView(vaccination);
   }
@@ -263,10 +264,7 @@ export class VaccinationsService {
     if (!dto.medicalRecordId) {
       return null;
     }
-    const medicalRecord = await em.findOne(MedicalRecord, { where: { id: dto.medicalRecordId } });
-    if (!medicalRecord) {
-      throw new NotFoundException('Medical record not found');
-    }
+    const medicalRecord = await lockEditableMedicalRecord(em, dto.medicalRecordId);
 
     if (medicalRecord.petId !== petId) {
       throw new BadRequestException('Hồ sơ bệnh án này không thuộc về thú cưng đã chọn');
@@ -284,7 +282,7 @@ export class VaccinationsService {
         where: { id: medicalRecord.appointmentId },
       });
       if (!appointment) {
-        throw new NotFoundException('Appointment not found for this medical record');
+        throw new NotFoundException('Không tìm thấy lịch hẹn của hồ sơ bệnh án này');
       }
       return appointment.branchId;
     }

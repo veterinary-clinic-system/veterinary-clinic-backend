@@ -84,7 +84,7 @@ export class MedicationsService {
       relations: ['item', 'item.category', 'supplier'],
     });
     if (!medication) {
-      throw new NotFoundException('Medication not found');
+      throw new NotFoundException('Không tìm thấy thuốc');
     }
     return medication;
   }

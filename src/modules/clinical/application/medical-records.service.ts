@@ -32,6 +32,7 @@ import { UpdateTreatmentDto } from '@/modules/clinical/presentation/dto/update-t
 import { AmendMedicalRecordDto } from '@/modules/clinical/presentation/dto/amend-medical-record.dto';
 import { Role } from '@/shared/common/enums/role.enum';
 import { PrescreeningService } from '@/modules/triage/application';
+import { lockEditableMedicalRecord } from './medical-record-guard.util';
 
 const MEDICAL_RECORD_DETAIL_RELATIONS = [
   'appointment',
@@ -136,13 +137,14 @@ export class MedicalRecordsService {
   }
 
   async update(id: string, dto: UpdateMedicalRecordDto): Promise<MedicalRecord> {
-    const record = await this.loadOrThrow(id);
-    this.assertEditable(record);
+    await this.dataSource.transaction(async (manager) => {
+      await lockEditableMedicalRecord(manager, id);
 
-    await this.medicalRecordsRepository.update(id, {
-      ...(dto.visitReason !== undefined ? { visitReason: dto.visitReason } : {}),
-      ...(dto.generalCondition !== undefined ? { generalCondition: dto.generalCondition } : {}),
-      ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+      await manager.update(MedicalRecord, id, {
+        ...(dto.visitReason !== undefined ? { visitReason: dto.visitReason } : {}),
+        ...(dto.generalCondition !== undefined ? { generalCondition: dto.generalCondition } : {}),
+        ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+      });
     });
 
     return this.findOne(id);
@@ -242,10 +244,9 @@ export class MedicalRecordsService {
   }
 
   async addDiagnosis(medicalRecordId: string, dto: CreateDiagnosisDto): Promise<Diagnosis> {
-    const record = await this.loadOrThrow(medicalRecordId);
-    this.assertEditable(record);
-
     return this.dataSource.transaction(async (manager) => {
+      await lockEditableMedicalRecord(manager, medicalRecordId);
+
       const existingCount = await manager.count(Diagnosis, { where: { medicalRecordId } });
       const isPrimary = dto.isPrimary ?? existingCount === 0;
 
@@ -266,13 +267,13 @@ export class MedicalRecordsService {
   }
 
   async updateDiagnosis(id: string, dto: UpdateDiagnosisDto): Promise<Diagnosis> {
-    const diagnosis = await this.diagnosesRepository.findOne({ where: { id } });
-    if (!diagnosis) {
-      throw new NotFoundException('Không tìm thấy chẩn đoán');
-    }
-    this.assertEditable(await this.loadOrThrow(diagnosis.medicalRecordId));
-
     return this.dataSource.transaction(async (manager) => {
+      const diagnosis = await manager.findOne(Diagnosis, { where: { id } });
+      if (!diagnosis) {
+        throw new NotFoundException('Không tìm thấy chẩn đoán');
+      }
+      await lockEditableMedicalRecord(manager, diagnosis.medicalRecordId);
+
       if (dto.isPrimary === true) {
         await this.demoteCurrentPrimary(manager, diagnosis.medicalRecordId, id);
       }
@@ -290,13 +291,13 @@ export class MedicalRecordsService {
   }
 
   async removeDiagnosis(id: string): Promise<void> {
-    const diagnosis = await this.diagnosesRepository.findOne({ where: { id } });
-    if (!diagnosis) {
-      throw new NotFoundException('Không tìm thấy chẩn đoán');
-    }
-    this.assertEditable(await this.loadOrThrow(diagnosis.medicalRecordId));
-
     await this.dataSource.transaction(async (manager) => {
+      const diagnosis = await manager.findOne(Diagnosis, { where: { id } });
+      if (!diagnosis) {
+        throw new NotFoundException('Không tìm thấy chẩn đoán');
+      }
+      await lockEditableMedicalRecord(manager, diagnosis.medicalRecordId);
+
       await manager.softDelete(Diagnosis, id);
 
       if (!diagnosis.isPrimary) return;
@@ -312,61 +313,67 @@ export class MedicalRecordsService {
   }
 
   async addTreatment(medicalRecordId: string, dto: CreateTreatmentDto): Promise<Treatment> {
-    const record = await this.loadOrThrow(medicalRecordId);
-    this.assertEditable(record);
-
     const startDate = toDateOnly(dto.startDate);
     const endDate = dto.endDate ? toDateOnly(dto.endDate) : null;
     assertDateOrder(startDate, endDate);
 
-    const treatment = this.treatmentsRepository.create({
-      medicalRecordId,
-      method: dto.method,
-      description: dto.description ?? null,
-      startDate,
-      endDate,
-      instruction: dto.instruction ?? null,
-      notes: dto.notes ?? null,
+    return this.dataSource.transaction(async (manager) => {
+      await lockEditableMedicalRecord(manager, medicalRecordId);
+
+      const treatment = manager.create(Treatment, {
+        medicalRecordId,
+        method: dto.method,
+        description: dto.description ?? null,
+        startDate,
+        endDate,
+        instruction: dto.instruction ?? null,
+        notes: dto.notes ?? null,
+      });
+      return manager.save(treatment);
     });
-    return this.treatmentsRepository.save(treatment);
   }
 
   async updateTreatment(id: string, dto: UpdateTreatmentDto): Promise<Treatment> {
-    const treatment = await this.treatmentsRepository.findOne({ where: { id } });
-    if (!treatment) {
-      throw new NotFoundException('Không tìm thấy phương pháp điều trị');
-    }
-    this.assertEditable(await this.loadOrThrow(treatment.medicalRecordId));
+    return this.dataSource.transaction(async (manager) => {
+      const treatment = await manager.findOne(Treatment, { where: { id } });
+      if (!treatment) {
+        throw new NotFoundException('Không tìm thấy phương pháp điều trị');
+      }
+      await lockEditableMedicalRecord(manager, treatment.medicalRecordId);
 
-    const startDate = dto.startDate !== undefined ? toDateOnly(dto.startDate) : treatment.startDate;
-    const endDate =
-      dto.endDate !== undefined
-        ? dto.endDate === null
-          ? null
-          : toDateOnly(dto.endDate)
-        : treatment.endDate;
-    assertDateOrder(startDate, endDate);
+      const startDate =
+        dto.startDate !== undefined ? toDateOnly(dto.startDate) : treatment.startDate;
+      const endDate =
+        dto.endDate !== undefined
+          ? dto.endDate === null
+            ? null
+            : toDateOnly(dto.endDate)
+          : treatment.endDate;
+      assertDateOrder(startDate, endDate);
 
-    await this.treatmentsRepository.update(id, {
-      ...(dto.method !== undefined ? { method: dto.method } : {}),
-      ...(dto.description !== undefined ? { description: dto.description } : {}),
-      ...(dto.startDate !== undefined ? { startDate } : {}),
-      ...(dto.endDate !== undefined ? { endDate } : {}),
-      ...(dto.instruction !== undefined ? { instruction: dto.instruction } : {}),
-      ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+      await manager.update(Treatment, id, {
+        ...(dto.method !== undefined ? { method: dto.method } : {}),
+        ...(dto.description !== undefined ? { description: dto.description } : {}),
+        ...(dto.startDate !== undefined ? { startDate } : {}),
+        ...(dto.endDate !== undefined ? { endDate } : {}),
+        ...(dto.instruction !== undefined ? { instruction: dto.instruction } : {}),
+        ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+      });
+
+      return manager.findOneOrFail(Treatment, { where: { id } });
     });
-
-    return this.treatmentsRepository.findOneOrFail({ where: { id } });
   }
 
   async removeTreatment(id: string): Promise<void> {
-    const treatment = await this.treatmentsRepository.findOne({ where: { id } });
-    if (!treatment) {
-      throw new NotFoundException('Không tìm thấy phương pháp điều trị');
-    }
-    this.assertEditable(await this.loadOrThrow(treatment.medicalRecordId));
+    await this.dataSource.transaction(async (manager) => {
+      const treatment = await manager.findOne(Treatment, { where: { id } });
+      if (!treatment) {
+        throw new NotFoundException('Không tìm thấy phương pháp điều trị');
+      }
+      await lockEditableMedicalRecord(manager, treatment.medicalRecordId);
 
-    await this.treatmentsRepository.softDelete(id);
+      await manager.softDelete(Treatment, id);
+    });
   }
 
   private async loadOrThrow(id: string): Promise<MedicalRecord> {
@@ -375,15 +382,6 @@ export class MedicalRecordsService {
       throw new NotFoundException('Không tìm thấy hồ sơ bệnh án');
     }
     return record;
-  }
-
-  private assertEditable(record: MedicalRecord): void {
-    if (record.status === MedicalRecordStatus.COMPLETED) {
-      throw new ConflictException(
-        'Hồ sơ bệnh án đã hoàn tất nên không thể chỉnh sửa. ' +
-          'Mọi thay đổi sau khi hoàn tất phải đi qua đường sửa có ghi nhật ký kiểm toán.',
-      );
-    }
   }
 
   private assertAppointmentIsInExamination(appointment: Appointment): void {

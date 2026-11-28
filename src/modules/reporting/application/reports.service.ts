@@ -277,13 +277,13 @@ export class ReportsService {
 
   private assertValidRange(fromDate?: Date, toDate?: Date): void {
     if (fromDate && toDate && fromDate > toDate) {
-      throw new BadRequestException('`from` must be on or before `to`');
+      throw new BadRequestException('`from` phải trước hoặc bằng `to`');
     }
   }
 
   private assertValidDateStrings(from: string, to: string): void {
     if (from > to) {
-      throw new BadRequestException('`from` must be on or before `to`');
+      throw new BadRequestException('`from` phải trước hoặc bằng `to`');
     }
   }
 }

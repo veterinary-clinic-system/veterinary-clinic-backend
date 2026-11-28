@@ -160,7 +160,7 @@ export class InventoryService {
       where: { id: inventoryItemId },
     });
     if (!inventoryItem) {
-      throw new NotFoundException('Inventory record not found');
+      throw new NotFoundException('Không tìm thấy bản ghi tồn kho');
     }
     return this.batchesRepository.find({
       where: { inventoryItemId },
@@ -213,11 +213,11 @@ export class InventoryService {
   async create(dto: CreateInventoryDto, performedByUserId?: string): Promise<InventoryItem> {
     const item = await this.itemsRepository.findOne({ where: { id: dto.itemId } });
     if (!item) {
-      throw new BadRequestException('Item not found');
+      throw new BadRequestException('Không tìm thấy mặt hàng');
     }
     const branch = await this.branchesRepository.findOne({ where: { id: dto.branchId } });
     if (!branch) {
-      throw new BadRequestException('Branch not found');
+      throw new BadRequestException('Không tìm thấy chi nhánh');
     }
 
     return this.dataSource.transaction(async (em) => {
@@ -243,12 +243,14 @@ export class InventoryService {
     performedByUserId?: string,
   ): Promise<InventoryItem> {
     if (dto.inventoryQuantity !== undefined && dto.delta !== undefined) {
-      throw new BadRequestException('Provide either inventoryQuantity or delta, not both');
+      throw new BadRequestException(
+        'Chỉ cung cấp số lượng tồn mới (inventoryQuantity) hoặc mức điều chỉnh (delta), không nhập cả hai',
+      );
     }
 
     const existing = await this.inventoryRepository.findOne({ where: { id } });
     if (!existing) {
-      throw new NotFoundException('Inventory record not found');
+      throw new NotFoundException('Không tìm thấy bản ghi tồn kho');
     }
 
     return this.dataSource.transaction(async (em) => {

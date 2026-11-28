@@ -39,7 +39,7 @@ export class StockTakesService {
   async create(dto: CreateStockTakeDto, createdByUserId?: string): Promise<StockTake> {
     const branch = await this.branchesRepository.findOne({ where: { id: dto.branchId } });
     if (!branch) {
-      throw new BadRequestException('Branch not found');
+      throw new BadRequestException('Không tìm thấy chi nhánh');
     }
 
     const stockTakeId = await this.dataSource.transaction(async (em) => {
@@ -111,7 +111,7 @@ export class StockTakesService {
       relations: DETAIL_RELATIONS,
     });
     if (!stockTake) {
-      throw new NotFoundException('Stock take not found');
+      throw new NotFoundException('Không tìm thấy phiếu kiểm kê');
     }
     return stockTake;
   }

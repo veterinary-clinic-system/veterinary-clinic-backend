@@ -37,7 +37,7 @@ export class DiseasesService {
   async findOne(id: string): Promise<Disease> {
     const disease = await this.diseasesRepository.findOne({ where: { id } });
     if (!disease) {
-      throw new NotFoundException('Disease not found');
+      throw new NotFoundException('Không tìm thấy bệnh');
     }
     return disease;
   }
@@ -47,7 +47,7 @@ export class DiseasesService {
       where: { diseaseName: dto.diseaseName },
     });
     if (existing) {
-      throw new ConflictException('A disease with this name already exists');
+      throw new ConflictException('Bệnh với tên này đã tồn tại');
     }
 
     try {
@@ -59,7 +59,7 @@ export class DiseasesService {
       return await this.diseasesRepository.save(disease);
     } catch (err) {
       if (this.isUniqueViolation(err)) {
-        throw new ConflictException('A disease with this name already exists');
+        throw new ConflictException('Bệnh với tên này đã tồn tại');
       }
       throw err;
     }
@@ -73,7 +73,7 @@ export class DiseasesService {
         where: { diseaseName: dto.diseaseName, id: Not(id) },
       });
       if (existing) {
-        throw new ConflictException('A disease with this name already exists');
+        throw new ConflictException('Bệnh với tên này đã tồn tại');
       }
       disease.diseaseName = dto.diseaseName;
     }
@@ -84,7 +84,7 @@ export class DiseasesService {
       return await this.diseasesRepository.save(disease);
     } catch (err) {
       if (this.isUniqueViolation(err)) {
-        throw new ConflictException('A disease with this name already exists');
+        throw new ConflictException('Bệnh với tên này đã tồn tại');
       }
       throw err;
     }

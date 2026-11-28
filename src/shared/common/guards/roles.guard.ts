@@ -22,7 +22,7 @@ export class RolesGuard implements CanActivate {
     const user: AuthenticatedUser | undefined = request.user;
 
     if (!user || !requiredRoles.includes(user.role)) {
-      throw new ForbiddenException('You do not have permission to perform this action');
+      throw new ForbiddenException('Bạn không có quyền thực hiện thao tác này');
     }
 
     return true;

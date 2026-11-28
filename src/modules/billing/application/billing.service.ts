@@ -76,7 +76,7 @@ export class BillingService {
         relations: ['service', 'service.item', 'pet'],
       });
       if (!appointment) {
-        throw new NotFoundException('Appointment not found');
+        throw new NotFoundException('Không tìm thấy lịch hẹn');
       }
       // Lịch đã huỷ / khách không đến không còn dịch vụ nào để thu tiền - chặn cả nút
       // "Tạo hóa đơn" của nhân viên lẫn mã VietQR khách tự tạo (POST /appointments/:id/checkout).
@@ -169,7 +169,7 @@ export class BillingService {
       relations: INVOICE_DETAIL_RELATIONS,
     });
     if (!invoice) {
-      throw new NotFoundException('Invoice not found');
+      throw new NotFoundException('Không tìm thấy hóa đơn');
     }
     return invoice;
   }
@@ -236,10 +236,10 @@ export class BillingService {
   async pay(id: string, dto: PayInvoiceDto, receivedByUserId?: string): Promise<Invoice> {
     const invoice = await this.invoicesRepository.findOne({ where: { id } });
     if (!invoice) {
-      throw new NotFoundException('Invoice not found');
+      throw new NotFoundException('Không tìm thấy hóa đơn');
     }
     if (invoice.status === InvoiceStatus.PAID) {
-      throw new ConflictException('This invoice has already been paid');
+      throw new ConflictException('Hóa đơn này đã được thanh toán');
     }
 
     const balance = await this.paymentsService.balanceOf(id);
@@ -280,7 +280,7 @@ export class BillingService {
 
       const invoice = await manager.findOne(Invoice, { where: { id } });
       if (!invoice) {
-        throw new NotFoundException('Invoice not found');
+        throw new NotFoundException('Không tìm thấy hóa đơn');
       }
       this.assertEditable(invoice);
 
@@ -305,7 +305,7 @@ export class BillingService {
       const subtotal = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
       if (invoice.discountAmount > subtotal) {
         throw new ConflictException(
-          `Giam gia ${invoice.discountAmount} vuot qua tam tinh moi ${subtotal} - sua giam gia truoc`,
+          `Giảm giá ${invoice.discountAmount} vượt quá tạm tính mới ${subtotal} - vui lòng sửa giảm giá trước`,
         );
       }
       await manager.update(
@@ -330,7 +330,7 @@ export class BillingService {
         relations: ['items'],
       });
       if (!invoice) {
-        throw new NotFoundException('Invoice not found');
+        throw new NotFoundException('Không tìm thấy hóa đơn');
       }
       if (invoice.status === InvoiceStatus.CANCELLED) {
         throw new ConflictException('Hoá đơn đã huỷ, không có gì để hoàn');
@@ -381,7 +381,7 @@ export class BillingService {
 
       const invoice = await manager.findOne(Invoice, { where: { id } });
       if (!invoice) {
-        throw new NotFoundException('Invoice not found');
+        throw new NotFoundException('Không tìm thấy hóa đơn');
       }
       if (invoice.status === InvoiceStatus.CANCELLED) {
         throw new ConflictException('Hoá đơn đã bị huỷ rồi');

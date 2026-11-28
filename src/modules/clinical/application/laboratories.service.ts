@@ -36,6 +36,7 @@ export interface LabTrendSeries {
 }
 
 export interface LabQueueRow {
+  id: string;
   labTestOrderId: string;
   testName: string;
   status: LabTestStatus;
@@ -64,7 +65,7 @@ export class LaboratoriesService {
   ): Promise<LabTestOrder> {
     const order = await this.ordersRepository.findOne({ where: { id: labTestOrderId } });
     if (!order) {
-      throw new NotFoundException('Lab test order not found');
+      throw new NotFoundException('Không tìm thấy phiếu chỉ định xét nghiệm');
     }
     this.assertNoDuplicateParameters(dto.results);
 
@@ -102,7 +103,7 @@ export class LaboratoriesService {
       order: { results: { parameter: 'ASC' } },
     });
     if (!order) {
-      throw new NotFoundException('Lab test order not found');
+      throw new NotFoundException('Không tìm thấy phiếu chỉ định xét nghiệm');
     }
     return order;
   }
@@ -179,9 +180,26 @@ export class LaboratoriesService {
   }
 
   async findQueue(query: QueryLabQueueDto): Promise<LabQueueRow[]> {
+    const params: unknown[] = [];
+    const conditions: string[] = ['"order"."deleted_at" IS NULL'];
+
+    if (query.status) {
+      params.push(query.status);
+      conditions.push(`"order"."status" = $${params.length}::"lab_test_orders_status_enum"`);
+    } else {
+      params.push([LabTestStatus.ORDERED, LabTestStatus.IN_PROGRESS]);
+      conditions.push(`"order"."status" = ANY($${params.length}::"lab_test_orders_status_enum"[])`);
+    }
+
+    if (query.branchId) {
+      params.push(query.branchId);
+      conditions.push(`appointment."branch_id" = $${params.length}::uuid`);
+    }
+
     return this.dataSource.query(
       `
-      SELECT "order"."id"                              AS "labTestOrderId",
+      SELECT "order"."id"                              AS "id",
+             "order"."id"                              AS "labTestOrderId",
              "order"."test_name"                       AS "testName",
              "order"."status"                          AS "status",
              "order"."created_at"                      AS "orderedAt",
@@ -201,14 +219,11 @@ export class LaboratoriesService {
         LEFT JOIN "users" doctor_user ON doctor_user."id" = doctor."user_id"
         LEFT JOIN "laboratory_results" result
           ON result."lab_test_order_id" = "order"."id" AND result."deleted_at" IS NULL
-       WHERE "order"."deleted_at" IS NULL
-         AND ($1::text IS NULL OR "order"."status"::text = $1::text)
-         AND ($1::text IS NOT NULL OR "order"."status"::text <> 'COMPLETED')
-         AND ($2::uuid IS NULL OR appointment."branch_id" = $2::uuid)
+       WHERE ${conditions.join('\n         AND ')}
        GROUP BY "order"."id", pet."id", doctor_user."full_name", appointment."branch_id"
        ORDER BY "order"."created_at" ASC
       `,
-      [query.status ?? null, query.branchId ?? null],
+      params,
     );
   }
 

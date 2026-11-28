@@ -25,7 +25,7 @@ export class SpeciesService {
       where: { speciesName: dto.speciesName },
     });
     if (existing) {
-      throw new ConflictException('This species already exists');
+      throw new ConflictException('Loài thú cưng này đã tồn tại');
     }
     return this.speciesRepository.save(
       this.speciesRepository.create({ speciesName: dto.speciesName }),
@@ -44,7 +44,7 @@ export class SpeciesService {
       where: { speciesId, breedName: dto.breedName },
     });
     if (existing) {
-      throw new ConflictException('This breed already exists for this species');
+      throw new ConflictException('Giống này đã tồn tại cho loài đã chọn');
     }
 
     return this.breedsRepository.save(
@@ -55,7 +55,7 @@ export class SpeciesService {
   private async findSpeciesOrThrow(id: string): Promise<Species> {
     const species = await this.speciesRepository.findOne({ where: { id } });
     if (!species) {
-      throw new NotFoundException('Species not found');
+      throw new NotFoundException('Không tìm thấy loài thú cưng');
     }
     return species;
   }

@@ -95,7 +95,7 @@ export class PrescreeningService {
       relations: ['aiSuspectedDiseaseGroups'],
     });
     if (!result) {
-      throw new NotFoundException('No pre-screening result for this appointment yet');
+      throw new NotFoundException('Lịch hẹn này chưa có kết quả sàng lọc AI');
     }
     return result;
   }

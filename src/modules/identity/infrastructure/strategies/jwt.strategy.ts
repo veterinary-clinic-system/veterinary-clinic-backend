@@ -25,7 +25,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     const user = await this.usersRepository.findOne({ where: { id: payload.sub } });
 
     if (!user || !user.active) {
-      throw new UnauthorizedException('Account is inactive or no longer exists');
+      throw new UnauthorizedException('Tài khoản đã bị khóa hoặc không còn tồn tại');
     }
 
     return {

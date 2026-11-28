@@ -26,5 +26,6 @@ export default registerAs('webrtc', () => {
       credential: process.env.WEBRTC_TURN_CREDENTIAL,
     });
   }
-  return { iceServers };
+  const callActionSecret = process.env.CALL_ACTION_SECRET?.trim() || undefined;
+  return { iceServers, callActionSecret };
 });

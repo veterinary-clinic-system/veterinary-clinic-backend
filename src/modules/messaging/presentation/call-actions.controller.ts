@@ -1,13 +1,22 @@
-import { Body, Controller, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
-import { IsString, MaxLength } from 'class-validator';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { IsString, Matches } from 'class-validator';
 import { Public } from '@/shared/common/decorators/public.decorator';
 import { CallsService } from '@/modules/messaging/application';
 
 export class DeclineCallDto {
-  @IsString()
-  @MaxLength(128)
+  @IsString({ message: 'Mã từ chối cuộc gọi không hợp lệ' })
+  @Matches(/^[0-9a-f]{64}$/, { message: 'Mã từ chối cuộc gọi không đúng định dạng' })
   token: string;
 }
 
@@ -22,7 +31,8 @@ export class CallActionsController {
   constructor(private readonly calls: CallsService) {}
 
   @Public()
-  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post(':id/decline')
   @HttpCode(HttpStatus.NO_CONTENT)
   async decline(@Param('id', ParseUUIDPipe) id: string, @Body() dto: DeclineCallDto) {

@@ -171,6 +171,14 @@ class EnvironmentVariables {
   @IsString()
   @Matches(/\S/)
   WEBRTC_TURN_CREDENTIAL: string;
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' && value.trim() === '' ? undefined : value,
+  )
+  @IsString()
+  @MinLength(32)
+  CALL_ACTION_SECRET: string;
 }
 
 export function validateEnv(config: Record<string, unknown>) {

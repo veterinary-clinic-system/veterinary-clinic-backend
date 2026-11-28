@@ -25,6 +25,7 @@ import { UpdateTreatmentDto } from './dto/update-treatment.dto';
 import { AmendMedicalRecordDto } from './dto/amend-medical-record.dto';
 import { Audit } from '@/shared/common/decorators/audit.decorator';
 import { AuditAction } from '@/shared/common/enums/audit-action.enum';
+import { StrictBodyValidation } from '@/shared/common/validation/strict-body-validation.interceptor';
 
 @ApiTags('medical-records')
 @Controller('medical-records')
@@ -32,6 +33,7 @@ export class MedicalRecordsController {
   constructor(private readonly medicalRecordsService: MedicalRecordsService) {}
 
   @RequirePermissions(Permission.MEDICAL_RECORD_CREATE)
+  @StrictBodyValidation(OpenMedicalRecordDto)
   @Post()
   open(@Body() dto: OpenMedicalRecordDto, @CurrentUser() actor: AuthenticatedUser) {
     return this.medicalRecordsService.openForAppointment(dto, actor);
@@ -87,6 +89,7 @@ export class MedicalRecordsController {
   }
 
   @RequirePermissions(Permission.MEDICAL_RECORD_UPDATE)
+  @StrictBodyValidation(UpdateMedicalRecordDto)
   @Patch(':id')
   update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateMedicalRecordDto) {
     return this.medicalRecordsService.update(id, dto);

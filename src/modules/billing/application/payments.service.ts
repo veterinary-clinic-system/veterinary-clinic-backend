@@ -227,7 +227,7 @@ export class PaymentsService {
       relations: ['invoice'],
     });
     if (!payment) {
-      throw new NotFoundException('Payment not found');
+      throw new NotFoundException('Không tìm thấy giao dịch thanh toán');
     }
     return payment;
   }
@@ -298,7 +298,7 @@ export class PaymentsService {
   private async loadInvoice(em: EntityManager, invoiceId: string): Promise<Invoice> {
     const invoice = await em.findOne(Invoice, { where: { id: invoiceId } });
     if (!invoice) {
-      throw new NotFoundException('Invoice not found');
+      throw new NotFoundException('Không tìm thấy hóa đơn');
     }
     return invoice;
   }

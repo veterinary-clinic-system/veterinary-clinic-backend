@@ -39,7 +39,7 @@ export class PrescreeningController {
       relations: ['pet', 'pet.breed', 'pet.breed.species'],
     });
     if (!appointment) {
-      throw new NotFoundException('Appointment not found');
+      throw new NotFoundException('Không tìm thấy lịch hẹn');
     }
     // Lịch đã kết thúc (huỷ, không đến, đã khám xong) là hồ sơ lịch sử: chạy lại AI sẽ ghi đè
     // mức ưu tiên đã dùng lúc tiếp nhận.

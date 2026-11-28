@@ -42,12 +42,14 @@ import {
   extractPhone,
   matchOption,
   nameAliases,
+  negatesSymptom,
   normalizeText,
   parseChoiceIndex,
   hasInvalidDateText,
   parseDate,
   parseTime,
   stripDiacritics,
+  stripNegatedSymptomClauses,
 } from '@/modules/assistant/domain/chat-language';
 import {
   buildClinicInfoReply,
@@ -196,10 +198,14 @@ const MATRIX_SPECIES_PREFIXES = ['cho', 'meo', 'tho', 'hamster'];
 const SEARCH_DAYS_AHEAD = 7;
 const MAX_ALTERNATIVES = 3;
 const NOON = '12:00';
+/** Sau khoảng nghỉ lớn hơn 15 phút từ lượt trước, tự làm mới ngữ cảnh triage cũ. */
+export const TRIAGE_CONTEXT_TIMEOUT_MS = 15 * 60 * 1000;
+const MAX_TRACKED_SESSIONS = 5000;
 
 @Injectable()
 export class AiChatAgentService {
   private readonly logger = new Logger(AiChatAgentService.name);
+  private readonly sessionLastTurn = new Map<string, number>();
 
   constructor(
     @Inject(AI_PREDICTION_PROVIDER)
@@ -221,36 +227,103 @@ export class AiChatAgentService {
     actor: AuthenticatedUser | null,
     now: Date = new Date(),
   ): Promise<AssistantChatResponse> {
-    const sessionId = dto.sessionId ?? randomUUID();
+    const incomingSessionId = dto.sessionId;
+    let sessionId = incomingSessionId ?? randomUUID();
     const ctx = await this.loadContext(actor);
     const draft = this.sanitizeDraft(dto.draft ?? {}, ctx);
     const awaiting = new Set(draft.awaiting ?? []);
     draft.awaiting = undefined;
+    const hadActiveBooking = !!draft.active;
 
     const message = dto.message.trim();
     const images = (dto.images ?? []).slice(0, MAX_CHAT_IMAGES);
     const videos = (dto.videos ?? []).slice(0, MAX_CHAT_VIDEOS);
+    const hasMedia = images.length > 0 || videos.length > 0;
     const intents = detectIntents(message);
+
+    const resetSession = () => {
+      this.clearBooking(draft);
+      awaiting.clear();
+      if (incomingSessionId) {
+        this.sessionLastTurn.delete(incomingSessionId);
+      }
+      sessionId = randomUUID();
+    };
 
     const respond = (
       partial: Partial<AssistantChatResponse> & Pick<AssistantChatResponse, 'reply' | 'intent'>,
-    ): AssistantChatResponse => ({
-      sessionId,
-      draft,
-      missingFields: [],
-      quickReplies: [],
-      suggestBooking: false,
-      requiresLogin: false,
-      ...partial,
-    });
+    ): AssistantChatResponse => {
+      if (hasTriageContext(draft)) {
+        draft.lastTurnAt = now.toISOString();
+        this.recordSessionTurn(sessionId, now.getTime());
+      } else {
+        delete draft.lastTurnAt;
+        this.sessionLastTurn.delete(sessionId);
+      }
+      return {
+        sessionId,
+        draft,
+        missingFields: [],
+        quickReplies: [],
+        suggestBooking: false,
+        requiresLogin: false,
+        ...partial,
+      };
+    };
 
     if (intents.reset) {
-      this.clearBooking(draft);
+      resetSession();
       return respond({
         intent: 'RESET',
-        reply: 'Dạ em đã huỷ yêu cầu đặt lịch đang dở. Bạn cần em hỗ trợ gì thêm cho bé không ạ?',
+        reply: hadActiveBooking
+          ? 'Dạ em đã huỷ yêu cầu đặt lịch đang dở và mở phiên trao đổi mới. Bạn cần em hỗ trợ gì thêm cho bé không ạ?'
+          : 'Dạ em đã làm mới cuộc trò chuyện để bắt đầu chủ đề mới. Bạn cần em hỗ trợ gì cho bé ạ?',
         quickReplies: ['Đặt lịch khám', 'Lịch tiêm phòng của bé'],
       });
+    }
+
+    // Khoảng nghỉ > 15 phút từ lượt trước: tự làm mới ngữ cảnh triage cũ để tránh nối dồn triệu chứng.
+    const previousTurnMs = this.resolveLastTurnMs(draft, incomingSessionId);
+    if (
+      hasTriageContext(draft) &&
+      previousTurnMs !== undefined &&
+      now.getTime() - previousTurnMs > TRIAGE_CONTEXT_TIMEOUT_MS
+    ) {
+      resetSession();
+    }
+
+    // Khách phủ nhận triệu chứng cũ / báo bé đã ổn: làm mới ngữ cảnh triage + sessionId mới.
+    let symptomMessage = message;
+    let negatedPriorTriage = false;
+    let effectiveSymptom = intents.symptom;
+    if (hasTriageContext(draft) && negatesSymptom(message)) {
+      resetSession();
+      negatedPriorTriage = true;
+      symptomMessage = stripNegatedSymptomClauses(message);
+      effectiveSymptom = detectIntents(symptomMessage).symptom;
+    }
+
+    const choosingSlot =
+      (draft.offeredSlots?.length ?? 0) > 0 &&
+      (parseChoiceIndex(message) !== undefined || !!parseTime(message).time);
+    const bookingTurn =
+      intents.booking ||
+      !!draft.active ||
+      choosingSlot ||
+      (intents.affirm && awaiting.has('bookingConsent'));
+
+    // Chuyển sang chủ đề không liên quan (hỏi giá, giờ mở cửa, kiến thức chăm sóc, tiêm phòng...)
+    // trong khi đang giữ ngữ cảnh triage cũ (kể cả RED): làm mới phiên để không rò rỉ sang lượt sau.
+    const hasMeaningfulText = /[\p{L}\d]{2,}/u.test(message);
+    if (
+      hasTriageContext(draft) &&
+      !bookingTurn &&
+      !effectiveSymptom &&
+      !hasMedia &&
+      !intents.affirm &&
+      hasMeaningfulText
+    ) {
+      resetSession();
     }
 
     const before = { petId: draft.petId, petName: draft.petName, speciesId: draft.speciesId };
@@ -289,30 +362,21 @@ export class AiChatAgentService {
       });
     }
 
-    const choosingSlot =
-      (draft.offeredSlots?.length ?? 0) > 0 &&
-      (parseChoiceIndex(message) !== undefined || !!parseTime(message).time);
-    const bookingTurn =
-      intents.booking ||
-      !!draft.active ||
-      choosingSlot ||
-      (intents.affirm && awaiting.has('bookingConsent'));
     if (bookingTurn) {
       this.mergeBookingFacts(message, draft, ctx, awaiting, now);
     }
 
-    const hasMedia = images.length > 0 || videos.length > 0;
     let triage: ChatTriage | undefined;
     let assessment = '';
-    if (intents.symptom || hasMedia) {
-      draft.symptoms = [draft.symptoms, message].filter(Boolean).join('\n').slice(-2000);
+    if (effectiveSymptom || hasMedia) {
+      draft.symptoms = [draft.symptoms, symptomMessage].filter(Boolean).join('\n').slice(-2000);
       const result = await this.runTriage(draft, ctx);
       if (result) {
         // Phân loại dự phòng theo từ khoá chỉ đọc chữ - không được nói là đã xem ảnh/video.
         const sawMedia = result.modelVersion !== KEYWORD_TRIAGE_MODEL_VERSION;
         const safety = keywordSafetyNet(result, draft.symptoms);
         const media = mediaAnalysis(result);
-        const unsupportedSpecies = this.unsupportedSpeciesName(draft, ctx, message);
+        const unsupportedSpecies = this.unsupportedSpeciesName(draft, ctx, symptomMessage);
         draft.priorityColor = safety.priorityColor;
         triage = {
           priorityColor: safety.priorityColor,
@@ -366,7 +430,7 @@ export class AiChatAgentService {
             `${assessment}\n\n` +
             (clinicInfo ? `${clinicInfo}\n\n` : '') +
             '🚨 Tình trạng tối khẩn — vui lòng đưa bé đến phòng khám gần nhất NGAY hoặc gọi hotline chi nhánh, không chờ đặt lịch.',
-          quickReplies: ['Danh sách chi nhánh'],
+          quickReplies: ['Danh sách chi nhánh', 'Hỏi vấn đề khác'],
           suggestBooking: false,
           triage,
         });
@@ -415,10 +479,18 @@ export class AiChatAgentService {
       });
     }
 
+    if (negatedPriorTriage) {
+      return respond({
+        intent: 'RESET',
+        reply:
+          'Dạ em đã ghi nhận và làm mới phiên trao đổi, bỏ thông tin triệu chứng trước đó. ' +
+          'Bạn cần em hỗ trợ vấn đề nào khác cho bé ạ?',
+        quickReplies: ['Đặt lịch khám', 'Lịch tiêm phòng của bé'],
+      });
+    }
+
     // Tin rỗng/vô nghĩa ("   ", "?") không đáng một lượt gọi LLM.
-    const answer = /[\p{L}\d]{2,}/u.test(message)
-      ? await this.answerGeneralQuestion(message)
-      : null;
+    const answer = hasMeaningfulText ? await this.answerGeneralQuestion(message) : null;
     if (answer) {
       return respond({
         intent: 'HELP',
@@ -509,6 +581,28 @@ export class AiChatAgentService {
     const keep = { phone: draft.phone, ownerFullName: draft.ownerFullName, email: draft.email };
     for (const key of Object.keys(draft) as Array<keyof BookingDraft>) delete draft[key];
     Object.assign(draft, keep);
+  }
+
+  private resolveLastTurnMs(draft: BookingDraft, sessionId?: string): number | undefined {
+    if (draft.lastTurnAt) {
+      const parsed = Date.parse(draft.lastTurnAt);
+      if (!Number.isNaN(parsed)) {
+        return parsed;
+      }
+    }
+    return sessionId ? this.sessionLastTurn.get(sessionId) : undefined;
+  }
+
+  private recordSessionTurn(sessionId: string, timestampMs: number): void {
+    if (this.sessionLastTurn.has(sessionId)) {
+      this.sessionLastTurn.delete(sessionId);
+    } else if (this.sessionLastTurn.size >= MAX_TRACKED_SESSIONS) {
+      const oldestKey = this.sessionLastTurn.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.sessionLastTurn.delete(oldestKey);
+      }
+    }
+    this.sessionLastTurn.set(sessionId, timestampMs);
   }
 
   // ------------------------------------------------------------- trích thông tin

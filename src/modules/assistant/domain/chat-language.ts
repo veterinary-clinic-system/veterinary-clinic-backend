@@ -807,11 +807,79 @@ export function detectIntents(raw: string): MessageIntents {
       'khong dat nua',
       'thoi khong dat',
       'dat lai tu dau',
+      'phien moi',
+      'cuoc tro chuyen moi',
+      'hoi van de khac',
+      'hoi chuyen khac',
+      'hoi benh khac',
+      'lam moi',
     ]),
     scheduleLookup,
     vaccineInfo,
     symptom: symptomHit,
   };
+}
+
+const NEGATED_SYMPTOM_PATTERN =
+  /(?<![\p{L}\p{N}])(?:khong\s+(?:con|bi|phai|co)|da\s+(?:het|khoi)|(?<!(?:khong|chua)\s+)(?:het|khoi))\s+(?:bi\s+)?(?:trieu\s+chung(?:\s+(?:cu|truoc|nay|do))?|dau\s+hieu(?:\s+(?:cu|truoc|nay|do))?|co\s+giat|kho\s+tho|chay\s+mau|non(?:\s+mua)?|oi(?:\s+mua)?|tieu\s+chay|sot|ho|ngua|dau|ngat|li\s+bi|bo\s+an|bieng\s+an|sung|viem|cap\s+cuu|benh(?:\s+(?:cu|truoc|nay|do))?)(?:\s+(?:roi|nua|dau|nha|nhe|a))?(?![\p{L}\p{N}])/gu;
+
+const RECOVERY_PHRASES = [
+  'be da khoi',
+  'be khoi roi',
+  'da khoi roi',
+  'be da on',
+  'be on roi',
+  'da on roi',
+  'be da khoe',
+  'be khoe roi',
+  'be khoe lai',
+  'khoe lai roi',
+  'binh thuong lai roi',
+  'binh thuong roi',
+  'het benh roi',
+  'be het roi',
+  'da het roi',
+  'khong sao roi',
+  'khong sao dau',
+  'bo qua trieu chung',
+  'xoa trieu chung',
+];
+
+/**
+ * Khách phủ nhận triệu chứng trước đó hoặc báo bé đã ổn/hết triệu chứng
+ * (ví dụ "bé hết co giật rồi", "không phải khó thở đâu", "bé đã ổn rồi").
+ * Không khớp các câu báo bệnh còn kéo dài như "chưa hết", "không khỏi".
+ */
+export function negatesSymptom(raw: string): boolean {
+  const plain = stripDiacritics(raw);
+  NEGATED_SYMPTOM_PATTERN.lastIndex = 0;
+  if (NEGATED_SYMPTOM_PATTERN.test(plain)) {
+    return true;
+  }
+  return hasAnyWord(plain, RECOVERY_PHRASES);
+}
+
+/**
+ * Bỏ các mệnh đề phủ nhận triệu chứng khỏi câu để phần còn lại (nếu có triệu chứng khác)
+ * không bị dính từ khoá cấp cứu cũ (vd. "không bị co giật đâu, chỉ ngứa tai").
+ */
+export function stripNegatedSymptomClauses(raw: string): string {
+  const accented = normalizeText(raw);
+  const plain = stripDiacritics(raw);
+  NEGATED_SYMPTOM_PATTERN.lastIndex = 0;
+
+  if (accented.length === plain.length) {
+    const chars = [...accented];
+    let match: RegExpExecArray | null;
+    while ((match = NEGATED_SYMPTOM_PATTERN.exec(plain)) !== null) {
+      for (let i = match.index; i < match.index + match[0].length; i++) {
+        chars[i] = ' ';
+      }
+    }
+    return chars.join('').replace(/\s+/g, ' ').trim();
+  }
+
+  return plain.replace(NEGATED_SYMPTOM_PATTERN, ' ').replace(/\s+/g, ' ').trim();
 }
 
 /** "1", "số 2", "phương án 3", "chọn 1" -> chỉ số 0-based. */

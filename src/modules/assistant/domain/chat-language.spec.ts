@@ -8,10 +8,12 @@ import {
   extractPhone,
   matchOption,
   nameAliases,
+  negatesSymptom,
   parseChoiceIndex,
   hasInvalidDateText,
   parseDate,
   parseTime,
+  stripNegatedSymptomClauses,
 } from './chat-language';
 
 // Thứ 5, 15/10/2026, 10:00 giờ máy.
@@ -222,6 +224,29 @@ describe('chat-language', () => {
       expect(detectIntents('cảm ơn nhé').thanks).toBe(true);
       expect(detectIntents('ok đặt đi').affirm).toBe(true);
       expect(detectIntents('thôi không đặt nữa').reset).toBe(true);
+    });
+
+    it.each([
+      'Phiên mới',
+      'cuộc trò chuyện mới',
+      'Hỏi vấn đề khác',
+      'hỏi chuyện khác đi em',
+      'hỏi bệnh khác nhé',
+      'làm mới',
+    ])('nhận diện lệnh mở phiên mới / hỏi vấn đề khác: "%s"', (phrase) => {
+      expect(detectIntents(phrase).reset).toBe(true);
+    });
+
+    it('nhận diện phủ định triệu chứng nhưng không nhầm "chưa khỏi" / "không hết"', () => {
+      expect(negatesSymptom('Không, bé không bị co giật đâu')).toBe(true);
+      expect(negatesSymptom('bé hết nôn rồi em ơi')).toBe(true);
+      expect(negatesSymptom('không phải khó thở, mình hỏi lịch tiêm')).toBe(true);
+      expect(negatesSymptom('bé ho mãi chưa khỏi')).toBe(false);
+      expect(negatesSymptom('bé sốt 2 ngày không hết')).toBe(false);
+
+      const stripped = stripNegatedSymptomClauses('bé không bị co giật, chỉ muốn hỏi tiêm phòng');
+      expect(stripped).not.toMatch(/co giật/i);
+      expect(stripped).toMatch(/tiêm phòng/i);
     });
   });
 

@@ -114,7 +114,9 @@ export class AuthService {
     });
 
     if (!stored || stored.revokedAt || stored.tokenHash !== tokenHash) {
-      throw new UnauthorizedException('Phiên đăng nhập đã hết hạn hoặc bị thu hồi, vui lòng đăng nhập lại');
+      throw new UnauthorizedException(
+        'Phiên đăng nhập đã hết hạn hoặc bị thu hồi, vui lòng đăng nhập lại',
+      );
     }
 
     if (stored.expiresAt.getTime() < Date.now()) {
@@ -123,7 +125,7 @@ export class AuthService {
 
     const user = await this.usersRepository.findOne({ where: { id: payload.sub } });
     if (!user || !user.active) {
-      throw new UnauthorizedException('Account is inactive or no longer exists');
+      throw new UnauthorizedException('Tài khoản đã bị khóa hoặc không còn tồn tại');
     }
 
     stored.revokedAt = new Date();

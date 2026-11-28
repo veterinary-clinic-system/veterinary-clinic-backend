@@ -6,6 +6,8 @@ import {
   HttpException,
   HttpStatus,
   NotFoundException,
+  PayloadTooLargeException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { AllExceptionsFilter } from './all-exceptions.filter';
 
@@ -106,5 +108,44 @@ describe('AllExceptionsFilter', () => {
     expect(serialized).not.toContain('password_hash');
     expect(serialized).not.toContain('typeorm');
     expect(serialized).not.toContain('node_modules');
+  });
+
+  it('ánh xạ PayloadTooLargeException (413 File too large) sang mã PAYLOAD_TOO_LARGE và thông báo tiếng Việt', () => {
+    const { status, body } = run(new PayloadTooLargeException('File too large'));
+
+    expect(status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+    expect(body.code).toBe('PAYLOAD_TOO_LARGE');
+    expect(body.message).toBe(
+      'Tệp hoặc dữ liệu tải lên quá lớn, vui lòng chọn dung lượng nhỏ hơn.',
+    );
+  });
+
+  it('ánh xạ lỗi entity.too.large của Express sang 413 PAYLOAD_TOO_LARGE tiếng Việt', () => {
+    const expressError = Object.assign(new Error('request entity too large'), {
+      status: 413,
+      type: 'entity.too.large',
+    });
+    const { status, body } = run(expressError);
+
+    expect(status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+    expect(body.code).toBe('PAYLOAD_TOO_LARGE');
+    expect(body.message).toBe(
+      'Tệp hoặc dữ liệu tải lên quá lớn, vui lòng chọn dung lượng nhỏ hơn.',
+    );
+  });
+
+  it.each([
+    [
+      new BadRequestException('Validation failed (uuid is expected)'),
+      'Mã định danh (UUID) không hợp lệ.',
+    ],
+    [
+      new UnauthorizedException('Unauthorized'),
+      'Bạn chưa đăng nhập hoặc phiên đăng nhập đã hết hạn.',
+    ],
+    [new ForbiddenException('Forbidden resource'), 'Bạn không có quyền thực hiện thao tác này.'],
+  ])('dịch thông báo mặc định của NestJS sang tiếng Việt', (exception, expectedMessage) => {
+    const { body } = run(exception);
+    expect(body.message).toBe(expectedMessage);
   });
 });

@@ -129,6 +129,11 @@ export class BookingDraftDto {
   @ArrayMaxSize(5)
   @IsDateString({}, { each: true })
   offeredSlots?: string[];
+
+  /** Mốc thời gian lượt triage gần nhất (ISO 8601) để tự làm mới ngữ cảnh sau 15 phút nghỉ. */
+  @IsOptional()
+  @IsDateString()
+  lastTurnAt?: string;
 }
 
 export class SendChatMessageDto {

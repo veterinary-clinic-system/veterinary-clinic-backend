@@ -161,7 +161,7 @@ export class GoodsReceiptsService {
       relations: DETAIL_RELATIONS,
     });
     if (!receipt) {
-      throw new NotFoundException('Goods receipt not found');
+      throw new NotFoundException('Không tìm thấy phiếu nhập kho');
     }
     return receipt;
   }
@@ -173,7 +173,7 @@ export class GoodsReceiptsService {
   ): Promise<PurchaseOrder> {
     const order = await em.findOne(PurchaseOrder, { where: { id: purchaseOrderId } });
     if (!order) {
-      throw new BadRequestException('Purchase order not found');
+      throw new BadRequestException('Không tìm thấy đơn đặt hàng');
     }
     if (order.branchId !== branchId) {
       throw new BadRequestException('Phiếu nhập phải cùng chi nhánh với đơn đặt hàng');
@@ -246,10 +246,10 @@ export class GoodsReceiptsService {
 
   private async assertReferencesExist(dto: CreateGoodsReceiptDto): Promise<void> {
     const supplier = await this.suppliersRepository.findOne({ where: { id: dto.supplierId } });
-    if (!supplier) throw new BadRequestException('Supplier not found');
+    if (!supplier) throw new BadRequestException('Không tìm thấy nhà cung cấp');
 
     const branch = await this.branchesRepository.findOne({ where: { id: dto.branchId } });
-    if (!branch) throw new BadRequestException('Branch not found');
+    if (!branch) throw new BadRequestException('Không tìm thấy chi nhánh');
 
     const itemIds = [...new Set(dto.items.map((line) => line.itemId))];
     const found = await this.itemsRepository.count({ where: { id: In(itemIds) } });

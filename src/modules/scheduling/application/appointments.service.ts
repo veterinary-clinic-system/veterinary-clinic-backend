@@ -130,7 +130,7 @@ export class AppointmentsService {
   ): Promise<{ appointment: Appointment; notifications: DeliveryReport | null }> {
     const branch = await this.branchesRepository.findOne({ where: { id: dto.branchId } });
     if (!branch) {
-      throw new BadRequestException('Branch not found');
+      throw new BadRequestException('Không tìm thấy chi nhánh');
     }
 
     const service = await this.servicesRepository.findOne({
@@ -138,7 +138,7 @@ export class AppointmentsService {
       relations: ['item'],
     });
     if (!service) {
-      throw new BadRequestException('Selected service is not available');
+      throw new BadRequestException('Dịch vụ đã chọn hiện không khả dụng');
     }
 
     const startAt = new Date(dto.startAt);
@@ -152,7 +152,7 @@ export class AppointmentsService {
       ? await this.doctorsRepository.findOne({ where: { id: dto.doctorId } })
       : await this.pickAvailableDoctor(dto.branchId, startAt, endAt);
     if (!doctor || doctor.branchId !== dto.branchId) {
-      throw new BadRequestException('Selected doctor does not work at the selected branch');
+      throw new BadRequestException('Bác sĩ đã chọn không làm việc tại chi nhánh này');
     }
 
     const owner = await this.partyResolver.resolveOwner(dto.phone, dto.ownerFullName, dto.email);
@@ -297,7 +297,7 @@ export class AppointmentsService {
       ],
     });
     if (!appointment) {
-      throw new NotFoundException('Appointment not found');
+      throw new NotFoundException('Không tìm thấy lịch hẹn');
     }
     return appointment;
   }
@@ -305,7 +305,7 @@ export class AppointmentsService {
   async findOneForOwner(id: string, actor: AuthenticatedUser): Promise<Appointment> {
     const appointment = await this.findOne(id);
     if (appointment.pet.ownerId !== actor.userId) {
-      throw new ForbiddenException('You can only view your own appointments');
+      throw new ForbiddenException('Bạn chỉ có thể xem lịch hẹn của mình');
     }
     return appointment;
   }
@@ -509,7 +509,7 @@ export class AppointmentsService {
       const doctorId = dto.doctorId ?? appointment.doctorId;
       const doctor = await this.doctorsRepository.findOne({ where: { id: doctorId } });
       if (!doctor || doctor.branchId !== appointment.branchId) {
-        throw new BadRequestException("Doctor does not work at this appointment's branch");
+        throw new BadRequestException('Bác sĩ không làm việc tại chi nhánh của lịch hẹn này');
       }
       const service = await this.servicesRepository.findOne({
         where: { id: appointment.serviceId },
@@ -868,14 +868,14 @@ export class AppointmentsService {
     const parent = await this.findOne(parentId);
     const doctor = await this.doctorsRepository.findOne({ where: { id: dto.doctorId } });
     if (!doctor || doctor.branchId !== dto.branchId) {
-      throw new BadRequestException('Selected doctor does not work at the selected branch');
+      throw new BadRequestException('Bác sĩ đã chọn không làm việc tại chi nhánh này');
     }
     const service = await this.servicesRepository.findOne({
       where: { id: dto.serviceId },
       relations: ['item'],
     });
     if (!service) {
-      throw new BadRequestException('Selected service is not available');
+      throw new BadRequestException('Dịch vụ đã chọn hiện không khả dụng');
     }
 
     const startAt = new Date(dto.startAt);

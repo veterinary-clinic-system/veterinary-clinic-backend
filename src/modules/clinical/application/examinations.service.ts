@@ -1,13 +1,11 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { Examination } from '@/modules/clinical/domain/entities/examination.entity';
 import { LabTestOrder } from '@/modules/clinical/domain/entities/lab-test-order.entity';
-import { MedicalRecord } from '@/modules/clinical/domain/entities/medical-record.entity';
 import { Prescription } from '@/modules/clinical/domain/entities/prescription.entity';
 import { Doctor } from '@/modules/identity/domain/entities/doctor.entity';
 import { Appointment } from '@/modules/scheduling/domain/entities/appointment.entity';
-import { MedicalRecordStatus } from '@/shared/common/enums/medical-record-status.enum';
 import { AuthenticatedUser } from '@/shared/common/interfaces/authenticated-user.interface';
 import { MedicalRecordsService } from '@/modules/clinical/application/medical-records.service';
 import {
@@ -19,6 +17,7 @@ import { UpdateExaminationDto } from '@/modules/clinical/presentation/dto/update
 import { CreatePrescriptionDto } from '@/modules/clinical/presentation/dto/create-prescription.dto';
 import { CreateLabTestDto } from '@/modules/clinical/presentation/dto/create-lab-test.dto';
 import { UpdateLabTestDto } from '@/modules/clinical/presentation/dto/update-lab-test.dto';
+import { lockEditableMedicalRecord } from './medical-record-guard.util';
 
 const EXAMINATION_DETAIL_RELATIONS = [
   'appointment',
@@ -50,12 +49,13 @@ export class ExaminationsService {
     private readonly labTestOrdersRepository: Repository<LabTestOrder>,
     private readonly medicalRecordsService: MedicalRecordsService,
     private readonly prescriptionsService: PrescriptionsService,
+    @InjectDataSource() private readonly dataSource: DataSource,
   ) {}
 
   async create(dto: CreateExaminationDto, actor: AuthenticatedUser): Promise<Examination> {
     const doctor = await this.doctorsRepository.findOne({ where: { userId: actor.userId } });
     if (!doctor) {
-      throw new NotFoundException('Doctor profile not found for the current user');
+      throw new NotFoundException('Không tìm thấy hồ sơ bác sĩ cho tài khoản hiện tại');
     }
 
     const existing = await this.examinationsRepository.findOne({
@@ -63,7 +63,7 @@ export class ExaminationsService {
     });
     if (existing) {
       throw new ConflictException(
-        'An examination already exists for this appointment - use PATCH to edit it',
+        'Lịch hẹn này đã có phiếu khám — vui lòng cập nhật phiếu khám hiện có',
       );
     }
 
@@ -71,44 +71,54 @@ export class ExaminationsService {
       { appointmentId: dto.appointmentId },
       actor,
     );
-    this.assertRecordEditable(record);
 
-    const created = await this.examinationsRepository.save(
-      this.examinationsRepository.create({
-        appointmentId: dto.appointmentId,
-        medicalRecordId: record.id,
-        doctorId: doctor.id,
-        diseaseGroups: dto.diseaseGroups ?? [],
-        diagnosisText: dto.diagnosisText ?? null,
-        notes: dto.notes ?? null,
-        temperatureCelsius: dto.temperatureCelsius ?? null,
-        weightKg: dto.weightKg ?? null,
-        heartRateBpm: dto.heartRateBpm ?? null,
-        respiratoryRateBpm: dto.respiratoryRateBpm ?? null,
-        attachmentUrls: dto.attachmentUrls ?? [],
-      }),
-    );
+    const created = await this.dataSource.transaction(async (em) => {
+      await lockEditableMedicalRecord(em, record.id);
+
+      return em.save(
+        em.create(Examination, {
+          appointmentId: dto.appointmentId,
+          medicalRecordId: record.id,
+          doctorId: doctor.id,
+          diseaseGroups: dto.diseaseGroups ?? [],
+          diagnosisText: dto.diagnosisText ?? null,
+          notes: dto.notes ?? null,
+          temperatureCelsius: dto.temperatureCelsius ?? null,
+          weightKg: dto.weightKg ?? null,
+          heartRateBpm: dto.heartRateBpm ?? null,
+          respiratoryRateBpm: dto.respiratoryRateBpm ?? null,
+          attachmentUrls: dto.attachmentUrls ?? [],
+        }),
+      );
+    });
 
     return this.findOne(created.id);
   }
 
   async update(id: string, dto: UpdateExaminationDto): Promise<Examination> {
-    await this.assertExists(id);
-    await this.assertParentRecordEditable(id);
+    await this.dataSource.transaction(async (em) => {
+      const examination = await em.findOne(Examination, { where: { id } });
+      if (!examination) {
+        throw new NotFoundException('Không tìm thấy phiếu khám');
+      }
+      if (examination.medicalRecordId) {
+        await lockEditableMedicalRecord(em, examination.medicalRecordId);
+      }
 
-    await this.examinationsRepository.update(id, {
-      ...(dto.diseaseGroups !== undefined ? { diseaseGroups: dto.diseaseGroups } : {}),
-      ...(dto.diagnosisText !== undefined ? { diagnosisText: dto.diagnosisText } : {}),
-      ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
-      ...(dto.temperatureCelsius !== undefined
-        ? { temperatureCelsius: dto.temperatureCelsius }
-        : {}),
-      ...(dto.weightKg !== undefined ? { weightKg: dto.weightKg } : {}),
-      ...(dto.heartRateBpm !== undefined ? { heartRateBpm: dto.heartRateBpm } : {}),
-      ...(dto.respiratoryRateBpm !== undefined
-        ? { respiratoryRateBpm: dto.respiratoryRateBpm }
-        : {}),
-      ...(dto.attachmentUrls !== undefined ? { attachmentUrls: dto.attachmentUrls } : {}),
+      await em.update(Examination, id, {
+        ...(dto.diseaseGroups !== undefined ? { diseaseGroups: dto.diseaseGroups } : {}),
+        ...(dto.diagnosisText !== undefined ? { diagnosisText: dto.diagnosisText } : {}),
+        ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+        ...(dto.temperatureCelsius !== undefined
+          ? { temperatureCelsius: dto.temperatureCelsius }
+          : {}),
+        ...(dto.weightKg !== undefined ? { weightKg: dto.weightKg } : {}),
+        ...(dto.heartRateBpm !== undefined ? { heartRateBpm: dto.heartRateBpm } : {}),
+        ...(dto.respiratoryRateBpm !== undefined
+          ? { respiratoryRateBpm: dto.respiratoryRateBpm }
+          : {}),
+        ...(dto.attachmentUrls !== undefined ? { attachmentUrls: dto.attachmentUrls } : {}),
+      });
     });
 
     return this.findOne(id);
@@ -120,7 +130,7 @@ export class ExaminationsService {
       relations: EXAMINATION_DETAIL_RELATIONS,
     });
     if (!examination) {
-      throw new NotFoundException('Examination not found');
+      throw new NotFoundException('Không tìm thấy phiếu khám');
     }
     return examination;
   }
@@ -131,7 +141,7 @@ export class ExaminationsService {
       relations: EXAMINATION_DETAIL_RELATIONS,
     });
     if (!examination) {
-      throw new NotFoundException('No examination found for this appointment');
+      throw new NotFoundException('Lịch hẹn này chưa có phiếu khám');
     }
     return examination;
   }
@@ -150,42 +160,46 @@ export class ExaminationsService {
   }
 
   async createLabTest(examinationId: string, dto: CreateLabTestDto): Promise<LabTestOrder> {
-    const examination = await this.loadOrThrow(examinationId);
-    const labTest = this.labTestOrdersRepository.create({
-      medicalRecordId: this.requireMedicalRecordId(examination),
-      testName: dto.testName,
+    return this.dataSource.transaction(async (em) => {
+      const examination = await em.findOne(Examination, { where: { id: examinationId } });
+      if (!examination) {
+        throw new NotFoundException('Không tìm thấy phiếu khám');
+      }
+      const medicalRecordId = this.requireMedicalRecordId(examination);
+      await lockEditableMedicalRecord(em, medicalRecordId);
+
+      const labTest = em.create(LabTestOrder, {
+        medicalRecordId,
+        testName: dto.testName,
+      });
+      return em.save(LabTestOrder, labTest);
     });
-    return this.labTestOrdersRepository.save(labTest);
   }
 
   async updateLabTest(labTestId: string, dto: UpdateLabTestDto): Promise<LabTestOrder> {
-    const labTest = await this.labTestOrdersRepository.findOne({ where: { id: labTestId } });
-    if (!labTest) {
-      throw new NotFoundException('Lab test order not found');
-    }
+    return this.dataSource.transaction(async (em) => {
+      const labTest = await em.findOne(LabTestOrder, { where: { id: labTestId } });
+      if (!labTest) {
+        throw new NotFoundException('Không tìm thấy phiếu chỉ định xét nghiệm');
+      }
+      await lockEditableMedicalRecord(em, labTest.medicalRecordId);
 
-    await this.labTestOrdersRepository.update(labTestId, {
-      ...(dto.status !== undefined ? { status: dto.status } : {}),
-      ...(dto.resultText !== undefined ? { resultText: dto.resultText } : {}),
-      ...(dto.resultFileUrls !== undefined ? { resultFileUrls: dto.resultFileUrls } : {}),
+      await em.update(LabTestOrder, labTestId, {
+        ...(dto.status !== undefined ? { status: dto.status } : {}),
+        ...(dto.resultText !== undefined ? { resultText: dto.resultText } : {}),
+        ...(dto.resultFileUrls !== undefined ? { resultFileUrls: dto.resultFileUrls } : {}),
+      });
+
+      return em.findOneOrFail(LabTestOrder, {
+        where: { id: labTestId },
+      });
     });
-
-    return this.labTestOrdersRepository.findOne({
-      where: { id: labTestId },
-    }) as Promise<LabTestOrder>;
-  }
-
-  private async assertExists(examinationId: string): Promise<void> {
-    const count = await this.examinationsRepository.count({ where: { id: examinationId } });
-    if (count === 0) {
-      throw new NotFoundException('Examination not found');
-    }
   }
 
   private async loadOrThrow(examinationId: string): Promise<Examination> {
     const examination = await this.examinationsRepository.findOne({ where: { id: examinationId } });
     if (!examination) {
-      throw new NotFoundException('Examination not found');
+      throw new NotFoundException('Không tìm thấy phiếu khám');
     }
     return examination;
   }
@@ -197,23 +211,5 @@ export class ExaminationsService {
       );
     }
     return examination.medicalRecordId;
-  }
-
-  private async assertParentRecordEditable(examinationId: string): Promise<void> {
-    const examination = await this.examinationsRepository.findOne({
-      where: { id: examinationId },
-      relations: ['medicalRecord'],
-    });
-    if (examination?.medicalRecord) {
-      this.assertRecordEditable(examination.medicalRecord);
-    }
-  }
-
-  private assertRecordEditable(record: MedicalRecord): void {
-    if (record.status === MedicalRecordStatus.COMPLETED) {
-      throw new ConflictException(
-        'Hồ sơ bệnh án đã hoàn tất nên không thể chỉnh sửa phiếu khám.',
-      );
-    }
   }
 }

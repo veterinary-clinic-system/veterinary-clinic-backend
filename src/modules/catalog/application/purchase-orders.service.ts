@@ -98,7 +98,7 @@ export class PurchaseOrdersService {
       relations: DETAIL_RELATIONS,
     });
     if (!order) {
-      throw new NotFoundException('Purchase order not found');
+      throw new NotFoundException('Không tìm thấy đơn đặt hàng');
     }
     return order;
   }
@@ -199,10 +199,10 @@ export class PurchaseOrdersService {
     lines: readonly { itemId: string }[],
   ): Promise<void> {
     const supplier = await this.suppliersRepository.findOne({ where: { id: supplierId } });
-    if (!supplier) throw new BadRequestException('Supplier not found');
+    if (!supplier) throw new BadRequestException('Không tìm thấy nhà cung cấp');
 
     const branch = await this.branchesRepository.findOne({ where: { id: branchId } });
-    if (!branch) throw new BadRequestException('Branch not found');
+    if (!branch) throw new BadRequestException('Không tìm thấy chi nhánh');
 
     const itemIds = lines.map((line) => line.itemId);
     if (new Set(itemIds).size !== itemIds.length) {

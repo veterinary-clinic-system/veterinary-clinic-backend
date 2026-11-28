@@ -37,7 +37,7 @@ export class BranchesService {
       relations: ['openingHours'],
     });
     if (!branch) {
-      throw new NotFoundException('Branch not found');
+      throw new NotFoundException('Không tìm thấy chi nhánh');
     }
     return branch;
   }
@@ -73,7 +73,7 @@ export class BranchesService {
     for (const hour of hours) {
       if (hour.openTime >= hour.closeTime) {
         throw new BadRequestException(
-          `Invalid opening hours for day ${hour.dayOfWeek}: openTime (${hour.openTime}) must be before closeTime (${hour.closeTime})`,
+          `Giờ mở cửa ngày ${hour.dayOfWeek} không hợp lệ: giờ mở cửa (${hour.openTime}) phải trước giờ đóng cửa (${hour.closeTime})`,
         );
       }
     }

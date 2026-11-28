@@ -57,6 +57,19 @@ describe('validateEnv', () => {
     );
   });
 
+  it('validates optional CALL_ACTION_SECRET when provided', () => {
+    expect(() => validateEnv({ ...validConfig, CALL_ACTION_SECRET: '' })).not.toThrow();
+    expect(() =>
+      validateEnv({
+        ...validConfig,
+        CALL_ACTION_SECRET: 'call-action-secret-at-least-32-characters',
+      }),
+    ).not.toThrow();
+    expect(() => validateEnv({ ...validConfig, CALL_ACTION_SECRET: 'too-short' })).toThrow(
+      'Invalid environment configuration',
+    );
+  });
+
   describe('SePay production guards (BUG-10b)', () => {
     const prodConfig = {
       ...validConfig,

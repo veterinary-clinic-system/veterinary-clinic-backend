@@ -1,5 +1,10 @@
 import { ConflictException } from '@nestjs/common';
-import { AiChatAgentService, AssistantChatResponse, __testing } from './ai-chat-agent.service';
+import {
+  AiChatAgentService,
+  AssistantChatResponse,
+  TRIAGE_CONTEXT_TIMEOUT_MS,
+  __testing,
+} from './ai-chat-agent.service';
 import { SlotStatus } from '@/modules/scheduling/application';
 import { Gender } from '@/shared/common/enums/gender.enum';
 import { PriorityColor } from '@/shared/common/enums/priority-color.enum';
@@ -673,5 +678,105 @@ describe('AiChatAgentService', () => {
     expect(reset.intent).toBe('RESET');
     expect(reset.draft.branchId).toBeUndefined();
     expect(reset.draft.active).toBeUndefined();
+  });
+
+  describe('BUG-13: chống rò rỉ ngữ cảnh RED và hỗ trợ lệnh mở phiên mới', () => {
+    function mockRedTriage() {
+      aiProvider.triage.mockResolvedValue({
+        priorityColor: PriorityColor.RED,
+        suspectedGroups: [{ name: 'Ngộ độc / Cấp cứu hô hấp', confidence: 0.92 }],
+        extractedKeywords: ['co giật', 'khó thở'],
+        nlpConfidence: 0.9,
+        cvConfidence: null,
+        overallConfidence: 0.92,
+        raw: { triage_result: { reasoning: 'Dấu hiệu nguy kịch.' } },
+        modelVersion: 'jev',
+      });
+    }
+
+    it('nhánh RED trả quickReplies gồm "Danh sách chi nhánh" và "Hỏi vấn đề khác"', async () => {
+      mockRedTriage();
+      const red = await ask('Chó nhà em bị co giật và khó thở');
+      expect(red.triage?.priorityColor).toBe(PriorityColor.RED);
+      expect(red.quickReplies).toEqual(['Danh sách chi nhánh', 'Hỏi vấn đề khác']);
+      expect(red.draft.lastTurnAt).toBe(NOW.toISOString());
+    });
+
+    it('bấm "Hỏi vấn đề khác" hoặc gõ "Phiên mới" sau RED -> xóa draft/triage và cấp sessionId mới', async () => {
+      mockRedTriage();
+      const red = await ask('Chó nhà em bị co giật và khó thở');
+
+      const reset = await ask('Hỏi vấn đề khác', red);
+      expect(reset.intent).toBe('RESET');
+      expect(reset.sessionId).not.toBe(red.sessionId);
+      expect(reset.draft.symptoms).toBeUndefined();
+      expect(reset.draft.priorityColor).toBeUndefined();
+      expect(reset.draft.lastTurnAt).toBeUndefined();
+    });
+
+    it('chuyển sang chủ đề không liên quan sau RED -> reset ngữ cảnh triage, không dính triệu chứng RED cũ', async () => {
+      mockRedTriage();
+      aiProvider.answerPetCareQuestion.mockResolvedValue({
+        answer: 'Dạ mèo nên tắm khoảng 1-2 tháng một lần ạ.',
+        suggestVisit: false,
+      });
+
+      const red = await ask('Chó nhà em bị co giật và khó thở');
+      expect(red.triage?.priorityColor).toBe(PriorityColor.RED);
+
+      const next = await ask('Mèo nên tắm bao lâu một lần?', red);
+      expect(next.intent).toBe('HELP');
+      expect(next.sessionId).not.toBe(red.sessionId);
+      expect(next.triage).toBeUndefined();
+      expect(next.draft.symptoms).toBeUndefined();
+      expect(next.draft.priorityColor).toBeUndefined();
+      expect(next.reply).toContain('tắm');
+    });
+
+    it('phủ định triệu chứng sau RED -> reset triage và không kích hoạt lại phân loại RED', async () => {
+      mockRedTriage();
+      const red = await ask('Chó nhà em bị co giật và khó thở');
+      aiProvider.triage.mockClear();
+
+      const next = await ask(
+        'Không, bé không bị co giật đâu, lịch tiêm phòng vắc-xin định kỳ cho chó con gồm những mũi nào?',
+        red,
+      );
+      expect(aiProvider.triage).not.toHaveBeenCalled();
+      expect(next.sessionId).not.toBe(red.sessionId);
+      expect(next.triage).toBeUndefined();
+      expect(next.draft.symptoms).toBeUndefined();
+      expect(next.draft.priorityColor).toBeUndefined();
+      expect(next.intent).toBe('VACCINE_INFO');
+    });
+
+    it('quá 15 phút không tương tác sau RED -> tự động reset ngữ cảnh triage và đổi sessionId', async () => {
+      mockRedTriage();
+      const red = await ask('Chó nhà em bị co giật và khó thở');
+
+      const later = new Date(NOW.getTime() + TRIAGE_CONTEXT_TIMEOUT_MS + 60_000);
+      aiProvider.triage.mockResolvedValue({
+        priorityColor: PriorityColor.GREEN,
+        suspectedGroups: [{ name: 'Viêm da nhẹ', confidence: 0.7 }],
+        extractedKeywords: ['ngứa tai'],
+        nlpConfidence: 0.7,
+        cvConfidence: null,
+        overallConfidence: 0.7,
+        raw: { triage_result: { reasoning: 'Nhẹ.' } },
+        modelVersion: 'jev',
+      });
+
+      const next = await service.processChat(
+        { message: 'Bé nhà em bị ngứa tai nhẹ', draft: red.draft, sessionId: red.sessionId },
+        null,
+        later,
+      );
+
+      expect(next.sessionId).not.toBe(red.sessionId);
+      expect(next.triage?.priorityColor).not.toBe(PriorityColor.RED);
+      expect(next.draft.symptoms).not.toContain('co giật');
+      const lastTriageCall = aiProvider.triage.mock.calls[aiProvider.triage.mock.calls.length - 1];
+      expect(lastTriageCall[0].symptomText).not.toContain('co giật');
+    });
   });
 });

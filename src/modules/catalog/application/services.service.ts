@@ -78,7 +78,7 @@ export class ServicesService {
       relations: ['item', 'item.category'],
     });
     if (!service) {
-      throw new NotFoundException('Service not found');
+      throw new NotFoundException('Không tìm thấy dịch vụ');
     }
     return service;
   }

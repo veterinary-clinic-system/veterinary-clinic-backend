@@ -146,7 +146,7 @@ export class VaccinesService {
       relations: DETAIL_RELATIONS,
     });
     if (!vaccine) {
-      throw new NotFoundException('Vaccine not found');
+      throw new NotFoundException('Không tìm thấy vắc-xin');
     }
     return vaccine;
   }
@@ -232,7 +232,7 @@ export class VaccinesService {
       relations: ['breed'],
     });
     if (!pet) {
-      throw new NotFoundException('Pet not found');
+      throw new NotFoundException('Không tìm thấy thú cưng');
     }
     return pet.breed?.speciesId;
   }
@@ -249,7 +249,7 @@ export class VaccinesService {
     if (species.length !== ids.length) {
       const found = new Set(species.map((s) => s.id));
       const missing = ids.filter((id) => !found.has(id));
-      throw new BadRequestException(`Species not found: ${missing.join(', ')}`);
+      throw new BadRequestException(`Không tìm thấy loài thú cưng: ${missing.join(', ')}`);
     }
     return species;
   }

@@ -26,6 +26,7 @@ import { CreatePrescriptionDto } from '@/modules/clinical/presentation/dto/creat
 import { PrescriptionItemDto } from '@/modules/clinical/presentation/dto/prescription-item.dto';
 import { QueryPrescriptionsDto } from '@/modules/clinical/presentation/dto/query-prescriptions.dto';
 import { UpdatePrescriptionDto } from '@/modules/clinical/presentation/dto/update-prescription.dto';
+import { lockEditableMedicalRecord } from './medical-record-guard.util';
 
 const DETAIL_RELATIONS = ['items', 'items.medication', 'items.medication.item'];
 const SORTABLE_COLUMNS = new Set(['createdAt', 'updatedAt', 'dispensedAt']);
@@ -63,22 +64,23 @@ export class PrescriptionsService {
     dto: CreatePrescriptionDto,
     manager?: EntityManager,
   ): Promise<PrescriptionView> {
-    const em = manager ?? this.dataSource.manager;
+    const createWithManager = async (em: EntityManager): Promise<Prescription> => {
+      await lockEditableMedicalRecord(em, medicalRecordId);
+      await this.assertMedicationsExist(em, dto.items);
 
-    const medicalRecord = await em.findOne(MedicalRecord, { where: { id: medicalRecordId } });
-    if (!medicalRecord) {
-      throw new NotFoundException('Medical record not found');
-    }
-    await this.assertMedicationsExist(em, dto.items);
+      return em.save(
+        em.create(Prescription, {
+          medicalRecordId,
+          notes: dto.notes ?? null,
+          status: PrescriptionStatus.PRESCRIBED,
+          items: dto.items.map((item) => em.create(PrescriptionItem, this.toItemColumns(item))),
+        }),
+      );
+    };
 
-    const prescription = await em.save(
-      em.create(Prescription, {
-        medicalRecordId,
-        notes: dto.notes ?? null,
-        status: PrescriptionStatus.PRESCRIBED,
-        items: dto.items.map((item) => em.create(PrescriptionItem, this.toItemColumns(item))),
-      }),
-    );
+    const prescription = manager
+      ? await createWithManager(manager)
+      : await this.dataSource.transaction(createWithManager);
 
     return this.viewOf(prescription.id);
   }
@@ -131,18 +133,26 @@ export class PrescriptionsService {
   }
 
   async update(id: string, dto: UpdatePrescriptionDto): Promise<PrescriptionView> {
-    const prescription = await this.loadOrThrow(id);
-    if (!EDITABLE_PRESCRIPTION_STATUSES.has(prescription.status)) {
-      throw new ConflictException(
-        `Đơn thuốc đang ở trạng thái ${prescription.status}, không sửa được nữa`,
-      );
-    }
-    if (dto.items) {
-      await this.assertMedicationsExist(this.dataSource.manager, dto.items);
-    }
-
     await this.dataSource.transaction(async (em) => {
+      const existing = await em.findOne(Prescription, { where: { id } });
+      if (!existing) {
+        throw new NotFoundException('Không tìm thấy đơn thuốc');
+      }
+
+      await lockEditableMedicalRecord(em, existing.medicalRecordId);
+
+      const prescription = await em.findOne(Prescription, { where: { id } });
+      if (!prescription) {
+        throw new NotFoundException('Không tìm thấy đơn thuốc');
+      }
+      if (!EDITABLE_PRESCRIPTION_STATUSES.has(prescription.status)) {
+        throw new ConflictException(
+          `Đơn thuốc đang ở trạng thái ${prescription.status}, không sửa được nữa`,
+        );
+      }
+
       if (dto.items) {
+        await this.assertMedicationsExist(em, dto.items);
         await em.delete(PrescriptionItem, { prescriptionId: id });
         await em.save(
           dto.items.map((item) =>
@@ -164,7 +174,26 @@ export class PrescriptionsService {
   }
 
   async cancel(id: string): Promise<PrescriptionView> {
-    await this.transitionTo(id, PrescriptionStatus.CANCELLED);
+    await this.dataSource.transaction(async (em) => {
+      const existing = await em.findOne(Prescription, { where: { id } });
+      if (!existing) {
+        throw new NotFoundException('Không tìm thấy đơn thuốc');
+      }
+
+      await lockEditableMedicalRecord(em, existing.medicalRecordId);
+
+      const prescription = await em.findOne(Prescription, { where: { id } });
+      if (!prescription) {
+        throw new NotFoundException('Không tìm thấy đơn thuốc');
+      }
+      if (!isValidPrescriptionStatusTransition(prescription.status, PrescriptionStatus.CANCELLED)) {
+        throw new ConflictException(
+          `Không thể chuyển đơn thuốc từ ${prescription.status} sang ${PrescriptionStatus.CANCELLED}`,
+        );
+      }
+      await em.update(Prescription, { id }, { status: PrescriptionStatus.CANCELLED });
+    });
+
     return this.viewOf(id);
   }
 
@@ -177,7 +206,7 @@ export class PrescriptionsService {
         relations: DETAIL_RELATIONS,
       });
       if (!prescription) {
-        throw new NotFoundException('Prescription not found');
+        throw new NotFoundException('Không tìm thấy đơn thuốc');
       }
       if (prescription.status === PrescriptionStatus.DISPENSED) {
         throw new ConflictException('Đơn thuốc này đã được cấp phát rồi');
@@ -203,7 +232,7 @@ export class PrescriptionsService {
         );
         if (available < item.quantity) {
           shortages.push(
-            `${item.medication.item.itemName}: can ${item.quantity}, kha dung ${available}`,
+            `${item.medication.item.itemName}: cần ${item.quantity}, khả dụng ${available}`,
           );
         }
       }
@@ -257,7 +286,7 @@ export class PrescriptionsService {
       relations: DETAIL_RELATIONS,
     });
     if (!prescription) {
-      throw new NotFoundException('Prescription not found');
+      throw new NotFoundException('Không tìm thấy đơn thuốc');
     }
     return prescription;
   }
@@ -293,11 +322,11 @@ export class PrescriptionsService {
   private async branchIdOf(em: EntityManager, medicalRecordId: string): Promise<string> {
     const record = await em.findOne(MedicalRecord, { where: { id: medicalRecordId } });
     if (!record) {
-      throw new NotFoundException('Medical record not found');
+      throw new NotFoundException('Không tìm thấy hồ sơ bệnh án');
     }
     const appointment = await em.findOne(Appointment, { where: { id: record.appointmentId } });
     if (!appointment) {
-      throw new NotFoundException('Appointment not found for this medical record');
+      throw new NotFoundException('Không tìm thấy lịch hẹn của hồ sơ bệnh án này');
     }
     return appointment.branchId;
   }
@@ -311,7 +340,7 @@ export class PrescriptionsService {
     if (medications.length !== medicationIds.length) {
       const found = new Set(medications.map((m) => m.id));
       const missing = medicationIds.filter((medicationId) => !found.has(medicationId));
-      throw new NotFoundException(`Medication(s) not found: ${missing.join(', ')}`);
+      throw new NotFoundException(`Không tìm thấy thuốc: ${missing.join(', ')}`);
     }
   }
 

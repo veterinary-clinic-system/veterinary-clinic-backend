@@ -1,5 +1,5 @@
 import { ValidationError } from '@nestjs/common';
-import { formatValidationErrors } from './validation-error.formatter';
+import { formatValidationErrors, translateDefaultMessage } from './validation-error.formatter';
 
 function error(property: string, constraints: Record<string, string>): ValidationError {
   return { property, constraints } as ValidationError;
@@ -28,7 +28,7 @@ describe('formatValidationErrors', () => {
       }),
     ]);
 
-    expect(messages).toEqual(['note must be a string']);
+    expect(messages).toEqual(['Giá trị phải là chuỗi ký tự.']);
   });
 
   it('ưu tiên isNotEmpty hơn mọi luật khác', () => {
@@ -65,5 +65,24 @@ describe('formatValidationErrors', () => {
   it('luật lạ vẫn được báo khi nó là luật duy nhất', () => {
     const messages = messagesOf([error('code', { customRule: 'Mã hàng đã tồn tại' })]);
     expect(messages).toEqual(['Mã hàng đã tồn tại']);
+  });
+
+  it.each([
+    ['phone must be a valid phone number', 'Số điện thoại không đúng định dạng.'],
+    ['name must be a string', 'Giá trị phải là chuỗi ký tự.'],
+    ['quantity must be an integer number', 'Giá trị phải là số nguyên.'],
+    [
+      'price must be a number conforming to the specified constraints',
+      'Giá trị phải là số hợp lệ.',
+    ],
+    ['active must be a boolean value', 'Giá trị phải là kiểu đúng/sai.'],
+    [
+      'status must be one of the following values: DRAFT, COMPLETED',
+      'Giá trị không nằm trong danh sách cho phép.',
+    ],
+    ['property status should not exist', 'Dữ liệu gửi lên có trường không hợp lệ.'],
+    ['each value in ids must be a UUID', 'Danh sách chứa mã định danh không hợp lệ.'],
+  ])('dịch mẫu class-validator mặc định "%s" sang tiếng Việt', (english, expected) => {
+    expect(translateDefaultMessage(english)).toBe(expected);
   });
 });
