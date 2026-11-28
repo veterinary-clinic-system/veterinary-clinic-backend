@@ -2,7 +2,6 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from 
 import { ApiTags } from '@nestjs/swagger';
 import { RequirePermissions } from '@/shared/common/decorators/require-permissions.decorator';
 import { Permission } from '@/shared/common/enums/permission.enum';
-import { Public } from '@/shared/common/decorators/public.decorator';
 import { MedicationsService } from '@/modules/catalog/application/medications.service';
 import { CreateMedicationDto } from './dto/create-medication.dto';
 import { UpdateMedicationDto } from './dto/update-medication.dto';
@@ -19,13 +18,13 @@ export class MedicationsController {
     return this.medicationsService.create(dto);
   }
 
-  @Public()
+  @RequirePermissions(Permission.CATALOG_VIEW)
   @Get()
   findAll(@Query() query: QueryCatalogEntryDto) {
     return this.medicationsService.findAll(query);
   }
 
-  @Public()
+  @RequirePermissions(Permission.CATALOG_VIEW)
   @Get(':id')
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.medicationsService.findOne(id);

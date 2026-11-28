@@ -1,3 +1,5 @@
+import { BadRequestException } from '@nestjs/common';
+
 export enum FileCategory {
   PET_AVATAR = 'pet-avatars',
   DOCTOR_AVATAR = 'doctor-avatars',
@@ -20,3 +22,26 @@ export const IMAGE_CATEGORIES: FileCategory[] = [
   FileCategory.SYMPTOM_PHOTO,
   FileCategory.CHAT_IMAGE,
 ];
+
+export const DOCUMENT_CATEGORIES: readonly FileCategory[] = [
+  FileCategory.EXAM_ATTACHMENT,
+  FileCategory.LAB_RESULT,
+];
+
+export const PUBLIC_UPLOAD_CATEGORIES: readonly FileCategory[] = [
+  FileCategory.SYMPTOM_PHOTO,
+  FileCategory.SYMPTOM_VIDEO,
+];
+
+export function parseFileCategory(value: unknown): FileCategory {
+  const normalized = typeof value === 'string' ? value.trim() : '';
+  const categories = Object.values(FileCategory);
+
+  if (!normalized || !categories.includes(normalized as FileCategory)) {
+    throw new BadRequestException(
+      `Danh mục tệp không hợp lệ. Các danh mục được hỗ trợ: ${categories.join(', ')}`,
+    );
+  }
+
+  return normalized as FileCategory;
+}

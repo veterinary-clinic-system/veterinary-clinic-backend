@@ -12,6 +12,10 @@ import {
   ValidateIf,
   validateSync,
 } from 'class-validator';
+import {
+  isPlaceholderSepayAccountNumber,
+  isPlaceholderSepayApiKey,
+} from './sepay-config.validator';
 
 class EnvironmentVariables {
   @IsIn(['development', 'production', 'test'])
@@ -181,6 +185,32 @@ export function validateEnv(config: Record<string, unknown>) {
 
   if (validated.JWT_ACCESS_SECRET === validated.JWT_REFRESH_SECRET) {
     throw new Error('Invalid environment configuration:\nJWT secrets must be different');
+  }
+
+  if (validated.NODE_ENV === 'production') {
+    if (validated.PAYMENT_PROVIDER === 'sepay') {
+      const missingSepayVars = (
+        ['SEPAY_ACCOUNT_NUMBER', 'SEPAY_BANK_CODE', 'SEPAY_API_KEY'] as const
+      ).filter((key) => !validated[key]?.trim());
+
+      if (missingSepayVars.length > 0) {
+        throw new Error(
+          `Invalid environment configuration:\nPAYMENT_PROVIDER=sepay trên production yêu cầu cấu hình đầy đủ: ${missingSepayVars.join(', ')}`,
+        );
+      }
+    }
+
+    if (isPlaceholderSepayAccountNumber(validated.SEPAY_ACCOUNT_NUMBER)) {
+      throw new Error(
+        'Invalid environment configuration:\nSEPAY_ACCOUNT_NUMBER không được dùng giá trị mẫu trên production',
+      );
+    }
+
+    if (isPlaceholderSepayApiKey(validated.SEPAY_API_KEY)) {
+      throw new Error(
+        'Invalid environment configuration:\nSEPAY_API_KEY không được dùng giá trị mẫu trên production',
+      );
+    }
   }
 
   return validated;

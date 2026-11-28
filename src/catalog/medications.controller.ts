@@ -1,6 +1,5 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { Public } from '@/common/decorators/public.decorator';
 import { Roles } from '@/common/decorators/roles.decorator';
 import { Role } from '@/common/enums/role.enum';
 import { MedicationsService } from './medications.service';
@@ -19,13 +18,11 @@ export class MedicationsController {
     return this.medicationsService.create(dto);
   }
 
-  @Public()
   @Get()
   findAll(@Query() query: QueryCatalogEntryDto) {
     return this.medicationsService.findAll(query);
   }
 
-  @Public()
   @Get(':id')
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.medicationsService.findOne(id);

@@ -1,4 +1,9 @@
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  InternalServerErrorException,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { InvoiceStatus } from '@/shared/common/enums/invoice-status.enum';
 import { PaymentMethod } from '@/shared/common/enums/payment-method.enum';
 import { PaymentStatus } from '@/shared/common/enums/payment-status.enum';
@@ -190,5 +195,80 @@ describe('SepayService', () => {
       reconciliationId: 'reconciliation-1',
     });
     expect(manager.find).not.toHaveBeenCalled();
+  });
+
+  describe('bảo vệ chống số tài khoản SePay mẫu (BUG-10b)', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each(['0000000001', 'YOUR_BANK_ACCOUNT_NUMBER', '0123456789'])(
+      'ném 500 InternalServerErrorException trên production khi accountNumber là %s',
+      async (accountNumber) => {
+        const configService = {
+          get: jest.fn(
+            (key: string) =>
+              ({
+                ...configValues,
+                'app.nodeEnv': 'production',
+                'payment.sepay.accountNumber': accountNumber,
+              })[key],
+          ),
+        };
+        const { service, dataSource } = createService({ configService });
+
+        await expect(service.createQrTicket('invoice-1')).rejects.toBeInstanceOf(
+          InternalServerErrorException,
+        );
+        expect(() => service.transferContentFor('HD000001')).toThrow(InternalServerErrorException);
+        expect(dataSource.transaction).not.toHaveBeenCalled();
+      },
+    );
+
+    it('chấp nhận số tài khoản thật trên production và không ghi cảnh báo', async () => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const configService = {
+        get: jest.fn(
+          (key: string) =>
+            ({
+              ...configValues,
+              'app.nodeEnv': 'production',
+              'payment.sepay.accountNumber': '19036812345019',
+              'payment.sepay.bankCode': 'TCB',
+            })[key],
+        ),
+      };
+      const { service, manager, paymentsService } = createService({ configService });
+      manager.findOne.mockImplementation(async (entity) =>
+        entity === Invoice
+          ? { id: 'invoice-1', invoiceCode: 'HD000001', status: InvoiceStatus.PENDING }
+          : null,
+      );
+      paymentsService.balanceOf.mockResolvedValue({ paidAmount: 0, outstandingAmount: 100_000 });
+      paymentsService.record.mockResolvedValue({ id: 'payment-1' });
+
+      const ticket = await service.createQrTicket('invoice-1');
+
+      expect(ticket.accountNumber).toBe('19036812345019');
+      expect(ticket.bankCode).toBe('TCB');
+      expect(ticket.qrImageUrl).toContain('acc=19036812345019');
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+
+    it('ghi cảnh báo và không crash trên môi trường non-production khi dùng số tài khoản mẫu', () => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const configService = {
+        get: jest.fn(
+          (key: string) =>
+            ({
+              ...configValues,
+              'app.nodeEnv': 'development',
+              'payment.sepay.accountNumber': '0000000001',
+            })[key],
+        ),
+      };
+      const { service } = createService({ configService });
+
+      expect(service.transferContentFor('HD000001')).toBe('VETAIHD000001');
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('0000000001'));
+    });
   });
 });

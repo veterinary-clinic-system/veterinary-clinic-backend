@@ -23,6 +23,7 @@ import { PaymentRealtimeService } from '@/modules/billing/application/payment-re
 import { SepayWebhookDto } from '@/modules/billing/presentation/dto/sepay-webhook.dto';
 import { StaffNotificationsService } from '@/modules/notification/application';
 import { StaffNotificationType } from '@/shared/common/enums/staff-notification.enum';
+import { isPlaceholderSepayAccountNumber } from '@/shared/config/sepay-config.validator';
 
 export interface SepayQrTicket {
   paymentId: string;
@@ -72,11 +73,33 @@ export class SepayService {
         'Chưa cấu hình SEPAY_ACCOUNT_NUMBER / SEPAY_BANK_CODE - không thể tạo mã QR SePay',
       );
     }
+
+    const nodeEnv =
+      this.configService.get<string>('app.nodeEnv') ??
+      this.configService.get<string>('NODE_ENV') ??
+      process.env.NODE_ENV ??
+      'development';
+
+    if (isPlaceholderSepayAccountNumber(accountNumber)) {
+      if (nodeEnv === 'production') {
+        throw new InternalServerErrorException(
+          'Số tài khoản SePay đang dùng giá trị mẫu trên môi trường production - không thể tạo mã QR thanh toán',
+        );
+      }
+      this.logger.warn(
+        `SEPAY_ACCOUNT_NUMBER đang dùng giá trị mẫu (${accountNumber}) trên môi trường ${nodeEnv}`,
+      );
+    }
+
     return { accountNumber, bankCode, qrEndpoint, prefix };
   }
 
   transferContentFor(invoiceCode: string): string {
     const { prefix } = this.requireConfig();
+    return this.formatTransferContent(prefix, invoiceCode);
+  }
+
+  private formatTransferContent(prefix: string, invoiceCode: string): string {
     return `${prefix}${invoiceCode.replace(/[^a-zA-Z0-9]/g, '')}`.toUpperCase();
   }
 
@@ -98,7 +121,7 @@ export class SepayService {
   }
 
   async createQrTicket(invoiceId: string, amount?: number): Promise<SepayQrTicket> {
-    const { accountNumber, bankCode, qrEndpoint } = this.requireConfig();
+    const { accountNumber, bankCode, qrEndpoint, prefix } = this.requireConfig();
     return this.dataSource.transaction(async (manager) => {
       await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`invoice:${invoiceId}`]);
       const invoice = await manager.findOne(Invoice, { where: { id: invoiceId } });
@@ -120,7 +143,7 @@ export class SepayService {
         );
       }
 
-      const transferContent = this.transferContentFor(invoice.invoiceCode);
+      const transferContent = this.formatTransferContent(prefix, invoice.invoiceCode);
       const existing = await manager.findOne(Payment, {
         where: {
           invoiceId,

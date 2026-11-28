@@ -9,6 +9,7 @@ import {
   Permission,
 } from '@/shared/common/enums/permission.enum';
 import { Role, STAFF_ROLES } from '@/shared/common/enums/role.enum';
+import { RolePermissionsResolver } from '@/shared/common/ports/role-permissions.port';
 import { REDIS_CLIENT } from '@/shared/redis/redis.constants';
 
 const CACHE_TTL_SECONDS = 60;
@@ -24,7 +25,7 @@ export interface PermissionCatalogEntry {
 }
 
 @Injectable()
-export class PermissionsService {
+export class PermissionsService implements RolePermissionsResolver {
   constructor(
     @InjectRepository(RolePermission)
     private readonly rolePermissionsRepository: Repository<RolePermission>,
