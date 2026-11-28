@@ -83,9 +83,14 @@ export class StaffNotificationsService {
       .where('user.role IN (:...roles)', { roles })
       .andWhere('user.active = true')
       .andWhere('user.deleted_at IS NULL')
-      .andWhere(branchId ? '(user.branch_id = :branchId OR user.branch_id IS NULL)' : '1 = 1', {
-        branchId,
-      })
+      .andWhere(
+        branchId
+          ? '(user.branch_id = :branchId OR user.branch_id IS NULL OR EXISTS (SELECT 1 FROM doctors d WHERE d.user_id = user.id AND d.branch_id = :branchId AND d.active = true AND d.deleted_at IS NULL))'
+          : '1 = 1',
+        {
+          branchId,
+        },
+      )
       .getRawMany<{ id: string }>();
 
     return rows.map((row) => row.id);

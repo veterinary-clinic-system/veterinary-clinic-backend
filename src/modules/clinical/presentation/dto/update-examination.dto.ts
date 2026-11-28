@@ -28,7 +28,7 @@ export class UpdateExaminationDto {
 
   @IsOptional()
   @IsInt({ message: 'Nhịp tim phải là số nguyên' })
-  @Min(10, { message: 'Nhịp tim phải từ 10 nhịp/phút trở lên' })
+  @Min(20, { message: 'Nhịp tim phải từ 20 nhịp/phút trở lên' })
   @Max(400, { message: 'Nhịp tim không được vượt quá 400 nhịp/phút' })
   heartRateBpm?: number;
 

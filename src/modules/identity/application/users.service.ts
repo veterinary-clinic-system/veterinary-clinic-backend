@@ -11,6 +11,7 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, IsNull, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
+import type Redis from 'ioredis';
 import { Doctor } from '@/modules/identity/domain/entities/doctor.entity';
 import { User } from '@/modules/identity/domain/entities/user.entity';
 import { RefreshToken } from '@/modules/identity/domain/entities/refresh-token.entity';
@@ -18,7 +19,12 @@ import { PasswordResetCode } from '@/modules/identity/domain/entities/password-r
 import { Appointment } from '@/modules/scheduling/domain/entities/appointment.entity';
 import { DeviceToken } from '@/modules/notification/domain/entities/device-token.entity';
 import { OwnerNotification } from '@/modules/notification/domain/entities/owner-notification.entity';
-import { AppointmentStatus } from '@/shared/common/enums/appointment-status.enum';
+import {
+  AppointmentStatus,
+  SLOT_BLOCKING_STATUSES,
+} from '@/shared/common/enums/appointment-status.enum';
+import { AuthenticatedUser } from '@/shared/common/interfaces/authenticated-user.interface';
+import { REDIS_CLIENT } from '@/shared/redis/redis.constants';
 import { AUDIT_RECORDER, AuditRecorder } from '@/shared/common/audit/audit-recorder.port';
 import { AuditAction } from '@/shared/common/enums/audit-action.enum';
 import { UpdateMyProfileDto } from '@/modules/identity/presentation/dto/update-my-profile.dto';
@@ -40,6 +46,7 @@ import { UpdateDoctorDto } from '@/modules/identity/presentation/dto/update-doct
 import { CreateDoctorShiftDto } from '@/modules/identity/presentation/dto/create-doctor-shift.dto';
 import { UpdateDoctorShiftDto } from '@/modules/identity/presentation/dto/update-doctor-shift.dto';
 import { CreateDoctorBreakDto } from '@/modules/identity/presentation/dto/create-doctor-break.dto';
+import { UpdateDoctorBreakDto } from '@/modules/identity/presentation/dto/update-doctor-break.dto';
 import { PublicDoctorDto } from '@/modules/identity/presentation/dto/public-doctor.dto';
 
 const BCRYPT_ROUNDS = 12;
@@ -62,8 +69,10 @@ export class UsersService {
     @InjectRepository(DoctorShift) private readonly doctorShiftsRepository: Repository<DoctorShift>,
     @InjectRepository(DoctorBreak) private readonly doctorBreaksRepository: Repository<DoctorBreak>,
     @InjectRepository(Branch) private readonly branchesRepository: Repository<Branch>,
+    @InjectRepository(Appointment) private readonly appointmentsRepository: Repository<Appointment>,
     @InjectDataSource() private readonly dataSource: DataSource,
     @Inject(AUDIT_RECORDER) private readonly auditRecorder: AuditRecorder,
+    @Inject(REDIS_CLIENT) private readonly redis: Redis,
   ) {}
 
   async create(dto: CreateUserDto): Promise<User> {
@@ -389,15 +398,24 @@ export class UsersService {
       }
     }
 
-    Object.assign(doctor, {
+    const patch: Partial<
+      Pick<Doctor, 'avatarUrl' | 'yearOfStart' | 'specialization' | 'active' | 'branchId'>
+    > = {
       ...(dto.avatarUrl !== undefined ? { avatarUrl: dto.avatarUrl } : {}),
       ...(dto.yearOfStart !== undefined ? { yearOfStart: dto.yearOfStart } : {}),
       ...(dto.specialization !== undefined ? { specialization: dto.specialization } : {}),
       ...(dto.active !== undefined ? { active: dto.active } : {}),
       ...(dto.branchId !== undefined ? { branchId: dto.branchId } : {}),
-    });
+    };
 
-    await this.doctorsRepository.save(doctor);
+    if (Object.keys(patch).length > 0) {
+      await this.dataSource.transaction(async (manager) => {
+        await manager.update(Doctor, { id: doctor.id }, patch);
+        if (dto.branchId !== undefined) {
+          await manager.update(User, { id: doctor.userId }, { branchId: dto.branchId });
+        }
+      });
+    }
     return this.findDoctorEntity(id);
   }
 
@@ -461,28 +479,150 @@ export class UsersService {
     });
   }
 
-  async createDoctorBreak(doctorId: string, dto: CreateDoctorBreakDto): Promise<DoctorBreak> {
-    await this.findDoctorEntity(doctorId);
+  async createDoctorBreak(
+    doctorId: string,
+    dto: CreateDoctorBreakDto,
+    actor: AuthenticatedUser,
+  ): Promise<DoctorBreak> {
+    const doctor = await this.findDoctorEntity(doctorId);
+    this.assertCanManageDoctorBreak(doctor, actor);
 
     if (dto.startTime >= dto.endTime) {
       throw new BadRequestException('Giờ bắt đầu phải trước giờ kết thúc');
     }
 
+    const dateStr = this.normalizeBreakDate(dto.date);
+    await this.assertNoConflictingAppointmentsForBreak(
+      doctor.id,
+      dateStr,
+      dto.startTime,
+      dto.endTime,
+    );
+
     const doctorBreak = this.doctorBreaksRepository.create({
-      doctorId,
-      date: dto.date,
+      doctorId: doctor.id,
+      date: dateStr,
       startTime: dto.startTime,
       endTime: dto.endTime,
       reason: dto.reason ?? null,
     });
-    return this.doctorBreaksRepository.save(doctorBreak);
+    const saved = await this.doctorBreaksRepository.save(doctorBreak);
+    await this.invalidateAvailabilityCache(doctor.id, doctor.branchId, dateStr);
+    return saved;
   }
 
-  async deleteDoctorBreak(breakId: string): Promise<void> {
-    const result = await this.doctorBreaksRepository.delete(breakId);
-    if (result.affected === 0) {
+  async updateDoctorBreak(
+    breakId: string,
+    dto: UpdateDoctorBreakDto,
+    actor: AuthenticatedUser,
+  ): Promise<DoctorBreak> {
+    const doctorBreak = await this.doctorBreaksRepository.findOne({ where: { id: breakId } });
+    if (!doctorBreak) {
       throw new NotFoundException('Không tìm thấy lịch nghỉ của bác sĩ');
     }
+
+    const doctor = await this.findDoctorEntity(doctorBreak.doctorId);
+    this.assertCanManageDoctorBreak(doctor, actor);
+
+    const previousDate = this.normalizeBreakDate(doctorBreak.date);
+    const nextDate = dto.date !== undefined ? this.normalizeBreakDate(dto.date) : previousDate;
+    const nextStartTime = dto.startTime ?? doctorBreak.startTime;
+    const nextEndTime = dto.endTime ?? doctorBreak.endTime;
+
+    if (nextStartTime >= nextEndTime) {
+      throw new BadRequestException('Giờ bắt đầu phải trước giờ kết thúc');
+    }
+
+    await this.assertNoConflictingAppointmentsForBreak(
+      doctor.id,
+      nextDate,
+      nextStartTime,
+      nextEndTime,
+    );
+
+    Object.assign(doctorBreak, {
+      date: nextDate,
+      startTime: nextStartTime,
+      endTime: nextEndTime,
+      ...(dto.reason !== undefined ? { reason: dto.reason } : {}),
+    });
+
+    const saved = await this.doctorBreaksRepository.save(doctorBreak);
+    await this.invalidateAvailabilityCache(doctor.id, doctor.branchId, previousDate);
+    if (nextDate !== previousDate) {
+      await this.invalidateAvailabilityCache(doctor.id, doctor.branchId, nextDate);
+    }
+    return saved;
+  }
+
+  async deleteDoctorBreak(breakId: string, actor: AuthenticatedUser): Promise<void> {
+    const doctorBreak = await this.doctorBreaksRepository.findOne({ where: { id: breakId } });
+    if (!doctorBreak) {
+      throw new NotFoundException('Không tìm thấy lịch nghỉ của bác sĩ');
+    }
+
+    const doctor = await this.doctorsRepository.findOne({ where: { id: doctorBreak.doctorId } });
+    if (actor.role === Role.DOCTOR && (!doctor || doctor.userId !== actor.userId)) {
+      throw new ForbiddenException('Bác sĩ chỉ có thể quản lý lịch nghỉ của chính mình');
+    }
+
+    await this.doctorBreaksRepository.delete(doctorBreak.id);
+    if (doctor) {
+      await this.invalidateAvailabilityCache(doctor.id, doctor.branchId, doctorBreak.date);
+    }
+  }
+
+  private assertCanManageDoctorBreak(doctor: Doctor, actor: AuthenticatedUser): void {
+    if (actor.role === Role.DOCTOR && doctor.userId !== actor.userId) {
+      throw new ForbiddenException('Bác sĩ chỉ có thể quản lý lịch nghỉ của chính mình');
+    }
+  }
+
+  private async assertNoConflictingAppointmentsForBreak(
+    doctorId: string,
+    date: string,
+    startTime: string,
+    endTime: string,
+  ): Promise<void> {
+    const dateStr = this.normalizeBreakDate(date);
+    const breakStart = new Date(`${dateStr}T${startTime}:00`);
+    const breakEnd = new Date(`${dateStr}T${endTime}:00`);
+
+    const conflictCount = await this.appointmentsRepository
+      .createQueryBuilder('appointment')
+      .where('appointment.doctorId = :doctorId', { doctorId })
+      .andWhere('appointment.status IN (:...statuses)', { statuses: SLOT_BLOCKING_STATUSES })
+      .andWhere('appointment.deletedAt IS NULL')
+      .andWhere('appointment.startAt < :breakEnd AND appointment.endAt > :breakStart', {
+        breakStart,
+        breakEnd,
+      })
+      .getCount();
+
+    if (conflictCount > 0) {
+      throw new ConflictException(
+        `Khung giờ nghỉ bị trùng với ${conflictCount} lịch hẹn đang hoạt động. Vui lòng chuyển hoặc hủy lịch hẹn trước, hoặc sử dụng chức năng báo nghỉ đột xuất.`,
+      );
+    }
+  }
+
+  private async invalidateAvailabilityCache(
+    doctorId: string,
+    branchId: string,
+    date: string | Date,
+  ): Promise<void> {
+    const dateStr = this.normalizeBreakDate(date);
+    await this.redis.del(`availability:${branchId}:${doctorId}:${dateStr}`).catch(() => undefined);
+  }
+
+  private normalizeBreakDate(value: string | Date): string {
+    if (value instanceof Date) {
+      const year = value.getFullYear();
+      const month = String(value.getMonth() + 1).padStart(2, '0');
+      const day = String(value.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    }
+    return value.slice(0, 10);
   }
 
   private async findDoctorEntity(id: string): Promise<Doctor> {

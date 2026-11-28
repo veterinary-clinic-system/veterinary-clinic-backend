@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, Repository } from 'typeorm';
+import { Between, In, Repository } from 'typeorm';
 import { addDays, addMonths, format, startOfMonth } from 'date-fns';
 import type Redis from 'ioredis';
 import { OperatingHour } from '@/modules/organization/domain/entities/operating-hour.entity';
@@ -232,6 +232,29 @@ export class AvailabilityService {
         startAt: Between(dayStart, dayEnd),
       },
     });
+
+    return this.buildDayAvailability(
+      dateStr,
+      dayOfWeek,
+      operatingHours,
+      shifts,
+      breaks,
+      appointments,
+    );
+  }
+
+  private buildDayAvailability(
+    dateStr: string,
+    dayOfWeek: number,
+    operatingHours: OperatingHour[],
+    shifts: DoctorShift[],
+    breaks: DoctorBreak[],
+    appointments: Appointment[],
+  ): DayAvailability {
+    if (operatingHours.length === 0) {
+      return { date: dateStr, dayOfWeek, isBranchOpen: false, slots: [] };
+    }
+
     const activeAppointments = appointments.filter((a) =>
       SLOT_BLOCKING_STATUSES.includes(a.status),
     );
@@ -278,13 +301,139 @@ export class AvailabilityService {
     branchId: string,
     weekStart: Date,
   ): Promise<DayAvailability[]> {
-    const days: DayAvailability[] = [];
-    for (let i = 0; i < 7; i++) {
+    const weekDays = Array.from({ length: 7 }, (_, index) => {
       const date = new Date(weekStart);
-      date.setDate(date.getDate() + i);
-      days.push(await this.getDoctorDayAvailability(doctorId, branchId, date));
+      date.setDate(date.getDate() + index);
+      const dateStr = format(date, 'yyyy-MM-dd');
+      return {
+        index,
+        date,
+        dateStr,
+        dayOfWeek: date.getDay(),
+        cacheKey: this.cacheKey(doctorId, branchId, dateStr),
+      };
+    });
+
+    const cachedValues = await this.redis
+      .mget(...weekDays.map((day) => day.cacheKey))
+      .catch(() => weekDays.map(() => null));
+
+    const results: (DayAvailability | null)[] = weekDays.map((_, index) => {
+      const raw = cachedValues?.[index];
+      return raw ? this.reviveDates(JSON.parse(raw) as DayAvailability) : null;
+    });
+
+    const missedDays = weekDays.filter((day) => results[day.index] === null);
+    if (missedDays.length === 0) {
+      return results as DayAvailability[];
     }
-    return days;
+
+    const missedDaysOfWeek = [...new Set(missedDays.map((day) => day.dayOfWeek))];
+    const operatingHours = await this.operatingHoursRepository.find({
+      where: { branchId, dayOfWeek: In(missedDaysOfWeek) },
+    });
+
+    const operatingHoursByDow = new Map<number, OperatingHour[]>();
+    for (const hour of operatingHours) {
+      const list = operatingHoursByDow.get(hour.dayOfWeek) ?? [];
+      list.push(hour);
+      operatingHoursByDow.set(hour.dayOfWeek, list);
+    }
+
+    const openMissedDays = missedDays.filter(
+      (day) => (operatingHoursByDow.get(day.dayOfWeek)?.length ?? 0) > 0,
+    );
+
+    let shifts: DoctorShift[] = [];
+    let breaks: DoctorBreak[] = [];
+    let appointments: Appointment[] = [];
+
+    if (openMissedDays.length > 0) {
+      const openDaysOfWeek = [...new Set(openMissedDays.map((day) => day.dayOfWeek))];
+      const openDateStrs = openMissedDays.map((day) => day.dateStr);
+      const rangeStart = new Date(`${openMissedDays[0].dateStr}T00:00:00`);
+      const rangeEnd = new Date(
+        `${openMissedDays[openMissedDays.length - 1].dateStr}T23:59:59.999`,
+      );
+
+      [shifts, breaks, appointments] = await Promise.all([
+        this.doctorShiftsRepository.find({
+          where: { doctorId, dayOfWeek: In(openDaysOfWeek), active: true },
+        }),
+        this.doctorBreaksRepository.find({
+          where: { doctorId, date: In(openDateStrs) },
+        }),
+        this.appointmentsRepository.find({
+          where: {
+            doctorId,
+            startAt: Between(rangeStart, rangeEnd),
+          },
+        }),
+      ]);
+    }
+
+    const shiftsByDow = new Map<number, DoctorShift[]>();
+    for (const shift of shifts) {
+      const list = shiftsByDow.get(shift.dayOfWeek) ?? [];
+      list.push(shift);
+      shiftsByDow.set(shift.dayOfWeek, list);
+    }
+
+    const breaksByDate = new Map<string, DoctorBreak[]>();
+    for (const doctorBreak of breaks) {
+      const key =
+        typeof doctorBreak.date === 'string'
+          ? doctorBreak.date.slice(0, 10)
+          : format(doctorBreak.date, 'yyyy-MM-dd');
+      const list = breaksByDate.get(key) ?? [];
+      list.push(doctorBreak);
+      breaksByDate.set(key, list);
+    }
+
+    const computedToCache: { cacheKey: string; day: DayAvailability }[] = [];
+
+    for (const day of missedDays) {
+      const dayOperatingHours = operatingHoursByDow.get(day.dayOfWeek) ?? [];
+      if (dayOperatingHours.length === 0) {
+        const closedDay: DayAvailability = {
+          date: day.dateStr,
+          dayOfWeek: day.dayOfWeek,
+          isBranchOpen: false,
+          slots: [],
+        };
+        results[day.index] = closedDay;
+        computedToCache.push({ cacheKey: day.cacheKey, day: closedDay });
+        continue;
+      }
+
+      const dayStartMs = new Date(`${day.dateStr}T00:00:00`).getTime();
+      const dayEndMs = new Date(`${day.dateStr}T23:59:59.999`).getTime();
+      const dayAppointments = appointments.filter((appt) => {
+        const startMs = appt.startAt.getTime();
+        return startMs >= dayStartMs && startMs <= dayEndMs;
+      });
+
+      const computedDay = this.buildDayAvailability(
+        day.dateStr,
+        day.dayOfWeek,
+        dayOperatingHours,
+        shiftsByDow.get(day.dayOfWeek) ?? [],
+        breaksByDate.get(day.dateStr) ?? [],
+        dayAppointments,
+      );
+      results[day.index] = computedDay;
+      computedToCache.push({ cacheKey: day.cacheKey, day: computedDay });
+    }
+
+    await Promise.all(
+      computedToCache.map(({ cacheKey, day }) =>
+        this.redis
+          .set(cacheKey, JSON.stringify(day), 'EX', CACHE_TTL_SECONDS)
+          .catch(() => undefined),
+      ),
+    );
+
+    return results as DayAvailability[];
   }
 
   async getMonthOverview(

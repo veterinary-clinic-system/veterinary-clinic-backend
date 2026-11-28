@@ -38,29 +38,16 @@ export class PartyResolverService {
     );
   }
 
-  async lookupOwnerForBooking(phone: string): Promise<{ found: boolean; fullName?: string }> {
+  async lookupOwnerForBooking(phone: string): Promise<{ found: boolean }> {
     const existing = await this.usersRepository.findOne({
       where: { phone, role: Role.PET_OWNER },
-      select: { id: true, fullName: true, active: true },
+      select: { id: true, active: true },
     });
 
     if (!existing || !existing.active) {
       return { found: false };
     }
-    return { found: true, fullName: this.maskFullName(existing.fullName) };
-  }
-
-  private maskFullName(fullName: string): string {
-    const parts = fullName.trim().split(/\s+/).filter(Boolean);
-    if (parts.length === 0) return '***';
-    return parts
-      .map((part, index) => {
-        const visibleCount = index === 0 && part.length > 2 ? 2 : 1;
-        const visible = part.slice(0, visibleCount);
-        const hiddenLength = Math.max(part.length - visibleCount, 2);
-        return `${visible}${'*'.repeat(hiddenLength)}`;
-      })
-      .join(' ');
+    return { found: true };
   }
 
   async resolvePet(input: ResolvePetInput, owner: User): Promise<Pet> {

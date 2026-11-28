@@ -28,7 +28,9 @@ import {
   isValidQueueStatusTransition,
 } from '@/shared/common/enums/queue-status.enum';
 import { PriorityColor } from '@/shared/common/enums/priority-color.enum';
+import { StaffNotificationType } from '@/shared/common/enums/staff-notification.enum';
 import { AuthenticatedUser } from '@/shared/common/interfaces/authenticated-user.interface';
+import { StaffNotificationsService } from '@/modules/notification/application';
 import { CheckInDto } from '@/modules/scheduling/presentation/dto/check-in.dto';
 import { CreateWalkInDto } from '@/modules/scheduling/presentation/dto/create-walk-in.dto';
 import { AssignDoctorDto } from '@/modules/scheduling/presentation/dto/assign-doctor.dto';
@@ -89,6 +91,7 @@ export class QueueService implements OnApplicationBootstrap {
 
     private readonly appointmentsService: AppointmentsService,
     private readonly realtimeGateway: RealtimeGateway,
+    private readonly staffNotificationsService: StaffNotificationsService,
   ) {}
 
   async checkIn(dto: CheckInDto, actor: AuthenticatedUser): Promise<QueueEntry> {
@@ -158,12 +161,7 @@ export class QueueService implements OnApplicationBootstrap {
       ticketNumber: entry.ticketNumber,
     });
     if (entry.priorityColor === PriorityColor.RED) {
-      this.realtimeGateway.emitQueueEmergencyRed({
-        branchId: entry.branchId,
-        queueEntryId: entry.id,
-        petName: entry.pet?.name,
-        ticketNumber: entry.ticketNumber,
-      });
+      await this.notifyEmergencyRed(entry, appointment.pet?.name);
     }
     this.realtimeGateway.emitAppointmentChanged({
       appointmentId: appointment.id,
@@ -217,10 +215,63 @@ export class QueueService implements OnApplicationBootstrap {
     });
 
     if (dto.doctorId) {
-      return this.assignDoctor(entry.id, { doctorId: dto.doctorId }, actor);
+      if (entry.priorityColor !== PriorityColor.RED) {
+        return this.assignDoctor(entry.id, { doctorId: dto.doctorId }, actor);
+      }
+
+      const assigned = await this.assignEmergencyDoctor(
+        entry,
+        dto.doctorId,
+        branch.id,
+        service.durationMinutes,
+        actor,
+      );
+      this.realtimeGateway.emitQueueChanged({
+        branchId: assigned.branchId,
+        queueDate: assigned.queueDate,
+        ticketNumber: assigned.ticketNumber,
+      });
+      await this.notifyEmergencyRed(assigned, pet.name);
+      this.realtimeGateway.emitAppointmentChanged({
+        appointmentId: assigned.appointmentId ?? undefined,
+        branchId: assigned.branchId,
+        doctorId: assigned.doctorId ?? undefined,
+      });
+      return assigned;
     }
 
-    return this.autoAssign(entry.id, branch.id, service.durationMinutes, actor);
+    return this.autoAssign(entry.id, branch.id, service.durationMinutes, actor, pet.name);
+  }
+
+  private async assignEmergencyDoctor(
+    entry: QueueEntry,
+    doctorId: string,
+    branchId: string,
+    durationMinutes: number,
+    actor: AuthenticatedUser,
+  ): Promise<QueueEntry> {
+    try {
+      return await this.assignDoctor(entry.id, { doctorId }, actor);
+    } catch (error) {
+      if (!(error instanceof ConflictException)) {
+        throw error;
+      }
+    }
+
+    const preempted = await this.preemptForEmergency(
+      entry,
+      branchId,
+      durationMinutes,
+      actor,
+      doctorId,
+    );
+    if (preempted) {
+      return preempted;
+    }
+
+    return this.assignDoctor(entry.id, { doctorId, startAt: new Date().toISOString() }, actor, {
+      allowEmergencyOverbook: true,
+    });
   }
 
   private async autoAssign(
@@ -228,13 +279,16 @@ export class QueueService implements OnApplicationBootstrap {
     branchId: string,
     durationMinutes: number,
     actor: AuthenticatedUser,
+    petName?: string,
   ): Promise<QueueEntry> {
     const entry = await this.findOne(entryId);
     const candidate = await this.findEarliestFreeDoctorSlot(branchId, durationMinutes);
 
+    let assigned: QueueEntry | null = null;
+
     if (candidate) {
       try {
-        return await this.assignDoctor(
+        assigned = await this.assignDoctor(
           entryId,
           { doctorId: candidate.doctorId, startAt: candidate.startAt.toISOString() },
           actor,
@@ -242,41 +296,45 @@ export class QueueService implements OnApplicationBootstrap {
       } catch {}
     }
 
-    if (entry.priorityColor === PriorityColor.RED) {
-      this.realtimeGateway.emitQueueEmergencyRed({
-        branchId: entry.branchId,
-        queueEntryId: entry.id,
-        petName: entry.pet?.name,
-        ticketNumber: entry.ticketNumber,
-      });
-      const preempted = await this.preemptForEmergency(entry, branchId, durationMinutes, actor);
-      if (preempted) return preempted;
+    if (!assigned && entry.priorityColor === PriorityColor.RED) {
+      assigned = await this.preemptForEmergency(entry, branchId, durationMinutes, actor);
+
+      if (!assigned) {
+        const fallbackDoctor = await this.findLeastLoadedActiveDoctor(branchId);
+        if (fallbackDoctor) {
+          assigned = await this.assignDoctor(
+            entryId,
+            { doctorId: fallbackDoctor.id, startAt: new Date().toISOString() },
+            actor,
+            { allowEmergencyOverbook: true },
+          );
+        }
+      }
     }
+
+    const resolved = assigned ?? (await this.findOne(entryId));
     this.realtimeGateway.emitQueueChanged({
-      branchId: entry.branchId,
-      queueDate: entry.queueDate,
-      ticketNumber: entry.ticketNumber,
+      branchId: resolved.branchId,
+      queueDate: resolved.queueDate,
+      ticketNumber: resolved.ticketNumber,
     });
-    if (entry.priorityColor === PriorityColor.RED) {
-      this.realtimeGateway.emitQueueEmergencyRed({
-        branchId: entry.branchId,
-        queueEntryId: entry.id,
-        petName: entry.pet?.name,
-        ticketNumber: entry.ticketNumber,
-      });
+    if (resolved.priorityColor === PriorityColor.RED) {
+      await this.notifyEmergencyRed(resolved, petName ?? resolved.pet?.name ?? entry.pet?.name);
     }
     this.realtimeGateway.emitAppointmentChanged({
-      branchId: entry.branchId,
-      doctorId: entry.doctorId ?? undefined,
+      appointmentId: resolved.appointmentId ?? undefined,
+      branchId: resolved.branchId,
+      doctorId: resolved.doctorId ?? undefined,
     });
 
-    return this.findOne(entryId);
+    return resolved;
   }
 
   async assignDoctor(
     id: string,
     dto: AssignDoctorDto,
     actor: AuthenticatedUser,
+    options?: { allowEmergencyOverbook?: boolean },
   ): Promise<QueueEntry> {
     const entry = await this.findOne(id);
     if (TERMINAL_QUEUE_STATUSES.has(entry.status)) {
@@ -293,6 +351,10 @@ export class QueueService implements OnApplicationBootstrap {
       throw new BadRequestException('Bác sĩ không làm việc tại chi nhánh của lượt chờ này');
     }
 
+    const allowEmergencyOverbook = Boolean(
+      options?.allowEmergencyOverbook && entry.priorityColor === PriorityColor.RED,
+    );
+
     const durationMinutes = entry.service?.durationMinutes ?? 30;
     const startAt = await this.resolveAssignmentStart(
       entry,
@@ -305,7 +367,9 @@ export class QueueService implements OnApplicationBootstrap {
     await mapAppointmentOverlapError(() =>
       this.dataSource.transaction(async (manager) => {
         await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [doctor.id]);
-        await this.assertSlotIsFree(manager, doctor.id, startAt, endAt, entry.appointmentId);
+        if (!allowEmergencyOverbook) {
+          await this.assertSlotIsFree(manager, doctor.id, startAt, endAt, entry.appointmentId);
+        }
 
         if (entry.appointmentId) {
           await manager.update(Appointment, entry.appointmentId, {
@@ -408,29 +472,28 @@ export class QueueService implements OnApplicationBootstrap {
       }
     });
 
+    const upgradedToRed =
+      dto.priorityColor === PriorityColor.RED && entry.priorityColor !== PriorityColor.RED;
+
     if (entry.doctorId && dto.status) {
       await this.availabilityService.invalidateDoctorDay(entry.doctorId, entry.branchId, now);
     }
+    const updated = await this.findOne(id);
     this.realtimeGateway.emitQueueChanged({
-      branchId: entry.branchId,
-      queueDate: entry.queueDate,
-      ticketNumber: entry.ticketNumber,
+      branchId: updated.branchId,
+      queueDate: updated.queueDate,
+      ticketNumber: updated.ticketNumber,
     });
-    if (entry.priorityColor === PriorityColor.RED) {
-      this.realtimeGateway.emitQueueEmergencyRed({
-        branchId: entry.branchId,
-        queueEntryId: entry.id,
-        petName: entry.pet?.name,
-        ticketNumber: entry.ticketNumber,
-      });
+    if (upgradedToRed) {
+      await this.notifyEmergencyRed(updated, updated.pet?.name ?? entry.pet?.name);
     }
     this.realtimeGateway.emitAppointmentChanged({
-      appointmentId: entry.appointmentId ?? undefined,
-      branchId: entry.branchId,
-      doctorId: entry.doctorId ?? undefined,
+      appointmentId: updated.appointmentId ?? undefined,
+      branchId: updated.branchId,
+      doctorId: updated.doctorId ?? undefined,
     });
 
-    return this.findOne(id);
+    return updated;
   }
 
   async list(query: QueryQueueDto): Promise<QueueEntry[]> {
@@ -642,11 +705,85 @@ export class QueueService implements OnApplicationBootstrap {
     return best;
   }
 
+  private async notifyEmergencyRed(
+    entry: Pick<QueueEntry, 'id' | 'branchId' | 'doctorId' | 'ticketNumber'> & {
+      pet?: { name?: string | null } | null;
+    },
+    petName?: string | null,
+  ): Promise<void> {
+    const resolvedPetName = petName?.trim() || entry.pet?.name?.trim() || undefined;
+    const petLabel = resolvedPetName ?? 'Thú cưng';
+
+    this.realtimeGateway.emitQueueEmergencyRed({
+      branchId: entry.branchId,
+      doctorId: entry.doctorId ?? undefined,
+      queueEntryId: entry.id,
+      petName: resolvedPetName,
+      ticketNumber: entry.ticketNumber,
+    });
+
+    await this.staffNotificationsService.notify(this.dataSource.manager, {
+      type: StaffNotificationType.EMERGENCY_RED,
+      title: `Ca cấp cứu ĐỎ #${entry.ticketNumber} — ${petLabel}`,
+      body: `${petLabel} (số thứ tự #${entry.ticketNumber}) vừa được đưa vào hàng chờ cấp cứu mức ĐỎ. Vui lòng ưu tiên tiếp nhận ngay.`,
+      link: `/staff/queue?branchId=${entry.branchId}`,
+      branchId: entry.branchId,
+      dedupeKey: `emergency-red:${entry.id}`,
+    });
+  }
+
+  private async findLeastLoadedActiveDoctor(branchId: string): Promise<Doctor | null> {
+    const doctors = await this.doctorsRepository.find({
+      where: { branchId, active: true },
+      order: { createdAt: 'ASC' },
+    });
+    if (doctors.length === 0) return null;
+    if (doctors.length === 1) return doctors[0];
+
+    const now = new Date();
+    const dayStart = new Date(`${format(now, 'yyyy-MM-dd')}T00:00:00`);
+    const dayEnd = new Date(`${format(now, 'yyyy-MM-dd')}T23:59:59.999`);
+
+    const activeAppointments = await this.appointmentsRepository.find({
+      where: {
+        branchId,
+        doctorId: In(doctors.map((doctor) => doctor.id)),
+        status: In([
+          AppointmentStatus.PENDING,
+          AppointmentStatus.CONFIRMED,
+          AppointmentStatus.CHECKED_IN,
+          AppointmentStatus.IN_PROGRESS,
+        ]),
+        startAt: Between(dayStart, dayEnd),
+      },
+      select: { id: true, doctorId: true },
+    });
+
+    const loadByDoctor = new Map<string, number>();
+    for (const appt of activeAppointments) {
+      loadByDoctor.set(appt.doctorId, (loadByDoctor.get(appt.doctorId) ?? 0) + 1);
+    }
+
+    let best = doctors[0];
+    let bestLoad = loadByDoctor.get(best.id) ?? 0;
+    for (let i = 1; i < doctors.length; i++) {
+      const candidate = doctors[i];
+      const load = loadByDoctor.get(candidate.id) ?? 0;
+      if (load < bestLoad) {
+        best = candidate;
+        bestLoad = load;
+      }
+    }
+
+    return best;
+  }
+
   private async preemptForEmergency(
     entry: QueueEntry,
     branchId: string,
     durationMinutes: number,
     actor: AuthenticatedUser,
+    doctorId?: string,
   ): Promise<QueueEntry | null> {
     const now = new Date();
     const endOfDay = new Date(`${format(now, 'yyyy-MM-dd')}T23:59:59.999`);
@@ -654,6 +791,7 @@ export class QueueService implements OnApplicationBootstrap {
     const victims = await this.appointmentsRepository.find({
       where: {
         branchId,
+        ...(doctorId ? { doctorId } : {}),
         status: In([AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED]),
         startAt: Between(now, endOfDay),
       },

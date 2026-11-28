@@ -27,6 +27,7 @@ import { UpdateDoctorDto } from './dto/update-doctor.dto';
 import { CreateDoctorShiftDto } from './dto/create-doctor-shift.dto';
 import { UpdateDoctorShiftDto } from './dto/update-doctor-shift.dto';
 import { CreateDoctorBreakDto } from './dto/create-doctor-break.dto';
+import { UpdateDoctorBreakDto } from './dto/update-doctor-break.dto';
 import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
 import { DeleteMyAccountDto } from './dto/delete-my-account.dto';
 
@@ -85,25 +86,43 @@ export class UsersController {
     return this.usersService.deleteDoctorShift(shiftId);
   }
 
-  @Roles(Role.ADMIN, Role.RECEPTIONIST, Role.DOCTOR)
+  @Roles(Role.ADMIN, Role.MANAGER, Role.RECEPTIONIST, Role.DOCTOR)
   @RequirePermissions(Permission.APPOINTMENT_VIEW)
   @Get('doctors/:id/breaks')
   getDoctorBreaks(@Param('id', ParseUUIDPipe) id: string, @Query('date') date?: string) {
     return this.usersService.getDoctorBreaks(id, date);
   }
 
-  @Roles(Role.ADMIN, Role.RECEPTIONIST)
-  @RequirePermissions(Permission.EMPLOYEE_MANAGE)
+  @Roles(Role.ADMIN, Role.MANAGER, Role.RECEPTIONIST, Role.DOCTOR)
+  @RequirePermissions(Permission.APPOINTMENT_UPDATE)
   @Post('doctors/:id/breaks')
-  createDoctorBreak(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateDoctorBreakDto) {
-    return this.usersService.createDoctorBreak(id, dto);
+  createDoctorBreak(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateDoctorBreakDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.usersService.createDoctorBreak(id, dto, actor);
   }
 
-  @Roles(Role.ADMIN, Role.RECEPTIONIST)
-  @RequirePermissions(Permission.EMPLOYEE_MANAGE)
+  @Roles(Role.ADMIN, Role.MANAGER, Role.RECEPTIONIST, Role.DOCTOR)
+  @RequirePermissions(Permission.APPOINTMENT_UPDATE)
+  @Patch('doctors/breaks/:breakId')
+  updateDoctorBreak(
+    @Param('breakId', ParseUUIDPipe) breakId: string,
+    @Body() dto: UpdateDoctorBreakDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.usersService.updateDoctorBreak(breakId, dto, actor);
+  }
+
+  @Roles(Role.ADMIN, Role.MANAGER, Role.RECEPTIONIST, Role.DOCTOR)
+  @RequirePermissions(Permission.APPOINTMENT_UPDATE)
   @Delete('doctors/breaks/:breakId')
-  deleteDoctorBreak(@Param('breakId', ParseUUIDPipe) breakId: string) {
-    return this.usersService.deleteDoctorBreak(breakId);
+  deleteDoctorBreak(
+    @Param('breakId', ParseUUIDPipe) breakId: string,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.usersService.deleteDoctorBreak(breakId, actor);
   }
 
   @Roles(Role.ADMIN)

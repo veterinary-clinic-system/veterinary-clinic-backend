@@ -9,6 +9,7 @@ export enum StaffNotificationType {
   PAYMENT_RECEIVED = 'PAYMENT_RECEIVED',
   APPOINTMENT_CANCELLED = 'APPOINTMENT_CANCELLED',
   VACCINATION_DUE = 'VACCINATION_DUE',
+  EMERGENCY_RED = 'EMERGENCY_RED',
 }
 
 export const STAFF_NOTIFICATION_RECIPIENTS: Record<StaffNotificationType, Role[]> = {
@@ -21,4 +22,5 @@ export const STAFF_NOTIFICATION_RECIPIENTS: Record<StaffNotificationType, Role[]
 
   [StaffNotificationType.APPOINTMENT_CANCELLED]: [Role.ADMIN, Role.MANAGER, Role.RECEPTIONIST],
   [StaffNotificationType.VACCINATION_DUE]: [Role.ADMIN, Role.MANAGER, Role.RECEPTIONIST],
+  [StaffNotificationType.EMERGENCY_RED]: [Role.ADMIN, Role.MANAGER, Role.RECEPTIONIST, Role.DOCTOR],
 };

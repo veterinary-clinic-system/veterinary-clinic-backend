@@ -61,6 +61,7 @@ describe('QueueService.findNextFreeStart', () => {
       null as never,
       null as never,
       { emitQueueChanged: () => {}, emitAppointmentChanged: () => {} } as never,
+      { notify: jest.fn().mockResolvedValue(0) } as never,
     );
   }
 
