@@ -6,7 +6,11 @@
     "deleteOutDir": true,
     "assets": [
       {
-        "include": "modules/billing/infrastructure/Arial.ttf",
+        "include": "shared/pdf/fonts/*.ttf",
+        "outDir": "dist/src"
+      },
+      {
+        "include": "shared/pdf/fonts/LICENSE_DEJAVU",
         "outDir": "dist/src"
       }
     ]

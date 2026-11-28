@@ -23,10 +23,10 @@ import { CancelInvoiceDto, RefundInvoiceDto } from './dto/refund-invoice.dto';
 import { ReplaceInvoiceItemsDto } from './dto/replace-invoice-items.dto';
 import { Audit } from '@/shared/common/decorators/audit.decorator';
 import { AuditAction } from '@/shared/common/enums/audit-action.enum';
-import PDFDocument from 'pdfkit';
 import type { Response } from 'express';
 import { InvoiceStatus } from '@/shared/common/enums/invoice-status.enum';
 import { renderInvoiceReceiptPdf } from '@/modules/billing/infrastructure/invoice-receipt-pdf.builder';
+import { createUnicodePdfDocument } from '@/shared/pdf/pdf-fonts';
 
 @ApiTags('billing')
 @Controller('billing')
@@ -90,7 +90,7 @@ export class BillingController {
     const payments = await this.paymentsService.findByInvoice(id);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="receipt-${invoice.invoiceCode}.pdf"`);
-    const doc = new PDFDocument({ margin: 50 });
+    const doc = createUnicodePdfDocument({ margin: 50 });
     doc.pipe(res);
     renderInvoiceReceiptPdf(doc, invoice, payments);
     doc.end();

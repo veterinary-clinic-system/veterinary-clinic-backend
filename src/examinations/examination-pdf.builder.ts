@@ -1,5 +1,12 @@
 import PDFDocument from 'pdfkit';
 import { Examination } from '@/database/entities';
+import {
+  PDF_FONT_BOLD,
+  PDF_FONT_REGULAR,
+  normalizePdfInlineText,
+  normalizePdfText,
+  registerUnicodePdfFonts,
+} from '@/shared/pdf/pdf-fonts';
 
 /**
  * Section 4.1.4: "print/export the exam record and prescription as PDF". pdfkit-only
@@ -13,6 +20,8 @@ export function renderExaminationPdf(
   doc: InstanceType<typeof PDFDocument>,
   examination: Examination,
 ): void {
+  registerUnicodePdfFonts(doc);
+
   const appointment = examination.appointment;
   const pet = appointment?.pet;
   const owner = pet?.owner;
@@ -21,25 +30,36 @@ export function renderExaminationPdf(
   // authoritative signature; fall back to the appointment's assigned doctor if absent.
   const doctor = examination.doctor ?? appointment?.doctor;
 
-  doc.fontSize(18).text(branch?.branchName ?? 'Veterinary Clinic', { align: 'center' });
-  doc.fontSize(10).text('EXAMINATION RECORD & PRESCRIPTION', { align: 'center' });
-  if (branch?.address) {
-    doc.fontSize(9).fillColor('gray').text(branch.address, { align: 'center' });
+  doc
+    .font(PDF_FONT_BOLD)
+    .fontSize(18)
+    .text(normalizePdfInlineText(branch?.branchName, 'Veterinary Clinic'), { align: 'center' });
+  doc
+    .font(PDF_FONT_BOLD)
+    .fontSize(10)
+    .text('EXAMINATION RECORD & PRESCRIPTION', { align: 'center' });
+  const branchAddress = normalizePdfInlineText(branch?.address);
+  if (branchAddress) {
+    doc.font(PDF_FONT_REGULAR).fontSize(9).fillColor('gray').text(branchAddress, {
+      align: 'center',
+    });
   }
   doc.fillColor('black');
   doc.moveDown(1.5);
 
-  doc.fontSize(11);
-  doc.text(`Pet: ${pet?.name ?? '-'}`);
+  doc.font(PDF_FONT_REGULAR).fontSize(11);
+  doc.text(`Pet: ${normalizePdfInlineText(pet?.name, '-')}`);
   doc.text(
-    `Species: ${pet?.breed?.species?.speciesName ?? '-'}    Breed: ${pet?.breed?.breedName ?? '-'}`,
+    `Species: ${normalizePdfInlineText(pet?.breed?.species?.speciesName, '-')}    Breed: ${normalizePdfInlineText(pet?.breed?.breedName, '-')}`,
   );
-  doc.text(`Owner: ${owner?.fullName ?? '-'}    Phone: ${owner?.phone ?? '-'}`);
+  doc.text(
+    `Owner: ${normalizePdfInlineText(owner?.fullName, '-')}    Phone: ${normalizePdfInlineText(owner?.phone, '-')}`,
+  );
   doc.text(`Exam date: ${new Date(examination.examinedAt).toLocaleString('en-GB')}`);
   doc.moveDown();
 
-  doc.fontSize(13).text('Vital signs', { underline: true });
-  doc.fontSize(11);
+  doc.font(PDF_FONT_BOLD).fontSize(13).text('Vital signs', { underline: true });
+  doc.font(PDF_FONT_REGULAR).fontSize(11);
   doc.text(
     `Temperature: ${examination.temperatureCelsius ?? '-'} °C     Weight: ${examination.weightKg ?? '-'} kg`,
   );
@@ -48,52 +68,63 @@ export function renderExaminationPdf(
   );
   doc.moveDown();
 
-  doc.fontSize(13).text('Diagnosis', { underline: true });
-  doc.fontSize(11).text(examination.diagnosisText || '-');
+  doc.font(PDF_FONT_BOLD).fontSize(13).text('Diagnosis', { underline: true });
+  doc.font(PDF_FONT_REGULAR).fontSize(11).text(normalizePdfText(examination.diagnosisText, '-'));
   if (examination.diseaseGroups?.length) {
-    doc.text(`Disease group(s): ${examination.diseaseGroups.join(', ')}`);
+    doc.text(
+      `Disease group(s): ${examination.diseaseGroups.map((group) => normalizePdfInlineText(group)).join(', ')}`,
+    );
   }
   doc.moveDown();
 
-  if (examination.notes) {
-    doc.fontSize(13).text('Doctor notes', { underline: true });
-    doc.fontSize(11).text(examination.notes);
+  const doctorNotes = normalizePdfText(examination.notes);
+  if (doctorNotes) {
+    doc.font(PDF_FONT_BOLD).fontSize(13).text('Doctor notes', { underline: true });
+    doc.font(PDF_FONT_REGULAR).fontSize(11).text(doctorNotes);
     doc.moveDown();
   }
 
   const prescriptionItems = (examination.prescriptions ?? []).flatMap((p) => p.items ?? []);
-  doc.fontSize(13).text('Prescribed medications', { underline: true });
-  doc.fontSize(11);
+  doc.font(PDF_FONT_BOLD).fontSize(13).text('Prescribed medications', { underline: true });
+  doc.font(PDF_FONT_REGULAR).fontSize(11);
   if (prescriptionItems.length === 0) {
     doc.text('None');
   } else {
     prescriptionItems.forEach((item, index) => {
-      const name = item.medication?.item?.itemName ?? 'Medication';
-      const unit = item.medication?.unit ? ` ${item.medication.unit}` : '';
-      let line = `${index + 1}. ${name} - Dosage: ${item.dosage}${unit}, Duration: ${item.durationDays} day(s)`;
-      if (item.instructions) {
-        line += `, Instructions: ${item.instructions}`;
+      const name = normalizePdfInlineText(item.medication?.item?.itemName, 'Medication');
+      const unitValue = normalizePdfInlineText(item.medication?.unit);
+      const unit = unitValue ? ` ${unitValue}` : '';
+      const dosage = normalizePdfInlineText(item.dosage, '-');
+      let line = `${index + 1}. ${name} - Dosage: ${dosage}${unit}, Duration: ${item.durationDays} day(s)`;
+      const instructions = normalizePdfText(item.instructions);
+      if (instructions) {
+        line += `, Instructions: ${instructions}`;
       }
       doc.text(line);
     });
   }
   doc.moveDown();
 
-  doc.fontSize(13).text('Lab tests', { underline: true });
-  doc.fontSize(11);
+  doc.font(PDF_FONT_BOLD).fontSize(13).text('Lab tests', { underline: true });
+  doc.font(PDF_FONT_REGULAR).fontSize(11);
   if (!examination.labTestOrders || examination.labTestOrders.length === 0) {
     doc.text('None');
   } else {
     examination.labTestOrders.forEach((test, index) => {
-      let line = `${index + 1}. ${test.testName} - Status: ${test.status}`;
-      if (test.resultText) {
-        line += `, Result: ${test.resultText}`;
+      let line = `${index + 1}. ${normalizePdfInlineText(test.testName, '-')} - Status: ${test.status}`;
+      const resultText = normalizePdfText(test.resultText);
+      if (resultText) {
+        line += `, Result: ${resultText}`;
       }
       doc.text(line);
     });
   }
 
   doc.moveDown(3);
-  doc.fontSize(11).text('_______________________________', { align: 'right' });
-  doc.text(`Dr. ${doctor?.fullName ?? '-'}`, { align: 'right' });
+  doc.font(PDF_FONT_REGULAR).fontSize(11).text('_______________________________', {
+    align: 'right',
+  });
+  doc.font(PDF_FONT_BOLD).text(`Dr. ${normalizePdfInlineText(doctor?.fullName, '-')}`, {
+    align: 'right',
+  });
 }

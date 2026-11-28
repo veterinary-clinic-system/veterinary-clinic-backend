@@ -1,6 +1,5 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import PDFDocument from 'pdfkit';
 import type { Response } from 'express';
 import { Roles } from '@/common/decorators/roles.decorator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
@@ -13,6 +12,7 @@ import { CreatePrescriptionDto } from './dto/create-prescription.dto';
 import { CreateLabTestDto } from './dto/create-lab-test.dto';
 import { UpdateLabTestDto } from './dto/update-lab-test.dto';
 import { renderExaminationPdf } from './examination-pdf.builder';
+import { createUnicodePdfDocument } from '@/shared/pdf/pdf-fonts';
 
 @ApiTags('examinations')
 @Controller('examinations')
@@ -70,7 +70,7 @@ export class ExaminationsController {
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="exam-${id}.pdf"`);
 
-    const doc = new PDFDocument({ margin: 50 });
+    const doc = createUnicodePdfDocument({ margin: 50 });
     doc.pipe(res);
     renderExaminationPdf(doc, examination);
     doc.end();

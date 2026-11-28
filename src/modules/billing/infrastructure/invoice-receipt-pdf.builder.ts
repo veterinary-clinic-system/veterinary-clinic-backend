@@ -1,12 +1,15 @@
 import PDFDocument from 'pdfkit';
-import { join } from 'path';
 
 import { Invoice } from '@/modules/billing/domain/entities/invoice.entity';
 import { Payment } from '@/modules/billing/domain/entities/payment.entity';
+import {
+  PDF_FONT_BOLD,
+  PDF_FONT_REGULAR,
+  normalizePdfInlineText,
+  registerUnicodePdfFonts,
+} from '@/shared/pdf/pdf-fonts';
 
 const money = (value: number) => `${new Intl.NumberFormat('vi-VN').format(value)} VND`;
-
-const cleanText = (value: string) => value.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim();
 
 const PAYMENT_METHOD_LABELS: Record<string, string> = {
   CASH: 'Tiền mặt',
@@ -33,24 +36,32 @@ export function renderInvoiceReceiptPdf(
   invoice: Invoice,
   payments: Payment[],
 ): void {
-  doc.registerFont('VetUnicode', join(__dirname, 'Arial.ttf')).font('VetUnicode');
-  doc.fontSize(18).text(cleanText(invoice.branch?.branchName ?? 'VetCare'), {
-    align: 'center',
-  });
-  doc.fontSize(11).text('BIÊN LAI THANH TOÁN', { align: 'center' });
-  if (invoice.branch?.address) {
-    doc.fontSize(9).fillColor('gray').text(invoice.branch.address, { align: 'center' });
+  registerUnicodePdfFonts(doc);
+
+  doc
+    .font(PDF_FONT_BOLD)
+    .fontSize(18)
+    .text(normalizePdfInlineText(invoice.branch?.branchName, 'VetCare'), {
+      align: 'center',
+    });
+  doc.font(PDF_FONT_BOLD).fontSize(11).text('BIÊN LAI THANH TOÁN', { align: 'center' });
+  const branchAddress = normalizePdfInlineText(invoice.branch?.address);
+  if (branchAddress) {
+    doc.font(PDF_FONT_REGULAR).fontSize(9).fillColor('gray').text(branchAddress, {
+      align: 'center',
+    });
   }
   doc.fillColor('black').moveDown(1.5);
 
-  doc.fontSize(11).text(`Mã hóa đơn: ${invoice.invoiceCode}`);
-  doc.text(
-    `Thanh toán lúc: ${invoice.paidAt ? formatPaidAtVN(invoice.paidAt) : '-'}`,
-  );
-  doc.text(`Khách hàng: ${cleanText(invoice.customer?.fullName ?? 'Khách vãng lai')}`);
+  doc
+    .font(PDF_FONT_REGULAR)
+    .fontSize(11)
+    .text(`Mã hóa đơn: ${normalizePdfInlineText(invoice.invoiceCode, '-')}`);
+  doc.text(`Thanh toán lúc: ${invoice.paidAt ? formatPaidAtVN(invoice.paidAt) : '-'}`);
+  doc.text(`Khách hàng: ${normalizePdfInlineText(invoice.customer?.fullName, 'Khách vãng lai')}`);
   doc.moveDown();
 
-  doc.fontSize(12).text('Nội dung hóa đơn');
+  doc.font(PDF_FONT_BOLD).fontSize(12).text('Nội dung hóa đơn');
   const contentWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
   const lineY = doc.y + 3;
   doc
@@ -61,14 +72,15 @@ export function renderInvoiceReceiptPdf(
     .stroke();
   doc.moveDown(0.5);
 
+  doc.font(PDF_FONT_REGULAR).fontSize(10);
   for (const item of invoice.items ?? []) {
     const rowY = doc.y;
-    const itemName = `${cleanText(item.item?.itemName ?? item.itemId)}  ×${item.quantity}`;
-    doc.fontSize(10).text(itemName, doc.page.margins.left, rowY, {
+    const itemName = `${normalizePdfInlineText(item.item?.itemName ?? item.itemId, '-')}  ×${item.quantity}`;
+    doc.text(itemName, doc.page.margins.left, rowY, {
       width: contentWidth - 110,
     });
     const afterNameY = doc.y;
-    doc.fontSize(10).text(money(item.price * item.quantity), doc.page.margins.left, rowY, {
+    doc.text(money(item.price * item.quantity), doc.page.margins.left, rowY, {
       width: contentWidth,
       align: 'right',
     });
@@ -76,27 +88,35 @@ export function renderInvoiceReceiptPdf(
   }
 
   doc.moveDown();
-  doc.fontSize(10).text(`Tạm tính: ${money(invoice.subtotal)}`, { align: 'right' });
+  doc
+    .font(PDF_FONT_REGULAR)
+    .fontSize(10)
+    .text(`Tạm tính: ${money(invoice.subtotal)}`, { align: 'right' });
   if (invoice.discountAmount) {
     doc.text(`Giảm giá: -${money(invoice.discountAmount)}`, { align: 'right' });
   }
   if (invoice.taxAmount) {
     doc.text(`Thuế: ${money(invoice.taxAmount)}`, { align: 'right' });
   }
-  doc.fontSize(13).text(`TỔNG ĐÃ THANH TOÁN: ${money(invoice.totalAmount)}`, {
-    align: 'right',
-  });
+  doc
+    .font(PDF_FONT_BOLD)
+    .fontSize(13)
+    .text(`TỔNG ĐÃ THANH TOÁN: ${money(invoice.totalAmount)}`, {
+      align: 'right',
+    });
   doc.moveDown();
 
-  doc.fontSize(10).text('Tham chiếu thanh toán:');
+  doc.font(PDF_FONT_BOLD).fontSize(10).text('Tham chiếu thanh toán:');
+  doc.font(PDF_FONT_REGULAR).fontSize(10);
   payments
     .filter((payment) => payment.status === 'SUCCESS')
     .forEach((payment) => {
       const methodLabel = PAYMENT_METHOD_LABELS[payment.method] ?? payment.method;
-      doc.text(`${methodLabel} - ${payment.referenceCode ?? payment.id}`);
+      doc.text(`${methodLabel} - ${normalizePdfInlineText(payment.referenceCode ?? payment.id)}`);
     });
   doc
     .moveDown(2)
+    .font(PDF_FONT_REGULAR)
     .fontSize(9)
     .fillColor('gray')
     .text('Biên lai được phát hành điện tử bởi VetCare.', { align: 'center' });
