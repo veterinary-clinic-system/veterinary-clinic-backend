@@ -246,6 +246,12 @@ describe('FilesController', () => {
         contentType: 'image/webp',
       },
       {
+        category: FileCategory.BRANCH_IMAGE,
+        role: Role.ADMIN,
+        filename: 'branch.webp',
+        contentType: 'image/webp',
+      },
+      {
         category: FileCategory.EXAM_ATTACHMENT,
         role: Role.DOCTOR,
         filename: 'exam.pdf',
@@ -280,6 +286,7 @@ describe('FilesController', () => {
       { category: FileCategory.DOCTOR_AVATAR, role: Role.DOCTOR },
       { category: FileCategory.EMPLOYEE_AVATAR, role: Role.RECEPTIONIST },
       { category: FileCategory.CATALOG_IMAGE, role: Role.STAFF },
+      { category: FileCategory.BRANCH_IMAGE, role: Role.RECEPTIONIST },
       { category: FileCategory.EXAM_ATTACHMENT, role: Role.RECEPTIONIST },
       { category: FileCategory.LAB_RESULT, role: Role.PET_OWNER },
       { category: FileCategory.LAB_RESULT, role: Role.STAFF },
@@ -330,6 +337,7 @@ describe('FilesController', () => {
       FileCategory.USER_AVATAR,
       FileCategory.EMPLOYEE_AVATAR,
       FileCategory.CATALOG_IMAGE,
+      FileCategory.BRANCH_IMAGE,
       FileCategory.EXAM_ATTACHMENT,
       FileCategory.LAB_RESULT,
       FileCategory.CHAT_IMAGE,

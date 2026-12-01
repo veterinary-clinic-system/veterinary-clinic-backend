@@ -56,8 +56,8 @@ const PRIORITY_RANK_SQL = `CASE queue.priority_color
     WHEN 'RED' THEN 0
     WHEN 'ORANGE' THEN 1
     WHEN 'YELLOW' THEN 2
-    WHEN 'GREEN' THEN 3
-    WHEN 'BLUE' THEN 4
+    WHEN 'BLUE' THEN 3
+    WHEN 'GREEN' THEN 4
     ELSE 5
   END`;
 
@@ -185,7 +185,12 @@ export class QueueService implements OnApplicationBootstrap {
       throw new BadRequestException('Dịch vụ không khả dụng');
     }
 
-    const owner = await this.partyResolver.resolveOwner(dto.phone, dto.ownerFullName);
+    const owner = await this.partyResolver.resolveOwner(
+      dto.phone,
+      dto.ownerFullName,
+      dto.ownerEmail,
+      dto.ownerAddress,
+    );
     const pet = await this.partyResolver.resolvePet(dto, owner);
 
     const queueDate = format(new Date(), 'yyyy-MM-dd');

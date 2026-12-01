@@ -61,4 +61,11 @@ describe('PetsController owner health record', () => {
     expect(petProfileService.findInvoices).not.toHaveBeenCalled();
     expect(petProfileService.findVaccinations).not.toHaveBeenCalled();
   });
+
+  it('luôn chặn chủ nuôi xóa hồ sơ thú cưng với 403 tiếng Việt (FIX-12)', () => {
+    const { controller } = createController();
+
+    expect(() => controller.removeMine('pet-id')).toThrow(ForbiddenException);
+    expect(() => controller.removeMine('pet-id')).toThrow(/không được xóa hồ sơ thú cưng/);
+  });
 });

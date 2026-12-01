@@ -170,4 +170,26 @@ describe('HttpAiPredictionAdapter', () => {
 
     await expect(adapter.answerPetCareQuestion({ question: 'x' })).rejects.toThrow();
   });
+
+  it('treats BLUE (Nhẹ) as booking-suggested and GREEN (Định kỳ) as routine (FIX-15)', async () => {
+    const { client, adapter } = setup();
+
+    client.diagnose.mockResolvedValueOnce({
+      ...response,
+      diseases: [],
+      triage_result: { color_code: 'BLUE', reasoning: 'Triệu chứng nhẹ.' },
+    });
+    const blueReply = await adapter.chat({ message: 'Bé bị hôi miệng nhẹ' });
+    expect(blueReply.reply).toContain('Nhẹ - ít khẩn cấp');
+    expect(blueReply.suggestBooking).toBe(true);
+
+    client.diagnose.mockResolvedValueOnce({
+      ...response,
+      diseases: [],
+      triage_result: { color_code: 'GREEN', reasoning: 'Bé khỏe mạnh, kiểm tra định kỳ.' },
+    });
+    const greenReply = await adapter.chat({ message: 'Bé ăn uống bình thường, khám định kỳ' });
+    expect(greenReply.reply).toContain('Định kỳ - theo dõi và chăm sóc thông thường');
+    expect(greenReply.suggestBooking).toBe(false);
+  });
 });

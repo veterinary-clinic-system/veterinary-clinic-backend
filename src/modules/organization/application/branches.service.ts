@@ -48,6 +48,7 @@ export class BranchesService {
       phone: dto.phone,
       description: dto.description ?? null,
       address: dto.address,
+      imageUrl: dto.imageUrl ?? null,
     });
     return this.branchesRepository.save(branch);
   }
@@ -60,6 +61,7 @@ export class BranchesService {
       ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
       ...(dto.description !== undefined ? { description: dto.description } : {}),
       ...(dto.address !== undefined ? { address: dto.address } : {}),
+      ...(dto.imageUrl !== undefined ? { imageUrl: dto.imageUrl ?? null } : {}),
       ...(dto.active !== undefined ? { active: dto.active } : {}),
     });
 

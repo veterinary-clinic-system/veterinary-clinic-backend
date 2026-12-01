@@ -22,7 +22,6 @@ import { UpdatePurchaseOrderDto } from '@/modules/catalog/presentation/dto/updat
 import { QueryPurchaseOrdersDto } from '@/modules/catalog/presentation/dto/query-purchase-orders.dto';
 
 const SORTABLE_COLUMNS = new Set(['orderDate', 'expectedDate', 'totalAmount', 'createdAt']);
-const DETAIL_RELATIONS = ['items', 'items.item', 'supplier', 'branch'];
 
 const USER_SETTABLE_STATUSES: readonly PurchaseOrderStatus[] = [
   PurchaseOrderStatus.ORDERED,
@@ -93,10 +92,16 @@ export class PurchaseOrdersService {
   }
 
   async findOne(id: string): Promise<PurchaseOrder> {
-    const order = await this.ordersRepository.findOne({
-      where: { id },
-      relations: DETAIL_RELATIONS,
-    });
+    const order = await this.ordersRepository
+      .createQueryBuilder('po')
+      .withDeleted()
+      .leftJoinAndSelect('po.supplier', 'supplier')
+      .leftJoinAndSelect('po.branch', 'branch')
+      .leftJoinAndSelect('po.items', 'line', 'line.deletedAt IS NULL')
+      .leftJoinAndSelect('line.item', 'item')
+      .where('po.id = :id', { id })
+      .andWhere('po.deletedAt IS NULL')
+      .getOne();
     if (!order) {
       throw new NotFoundException('Không tìm thấy đơn đặt hàng');
     }

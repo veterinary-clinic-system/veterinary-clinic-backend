@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User } from '@/modules/identity/domain/entities/user.entity';
@@ -21,17 +21,35 @@ export class PartyResolverService {
     @InjectRepository(Breed) private readonly breedsRepository: Repository<Breed>,
   ) {}
 
-  async resolveOwner(phone: string, fullName?: string, email?: string): Promise<User> {
+  async resolveOwner(
+    phone: string,
+    fullName?: string,
+    email?: string,
+    address?: string,
+  ): Promise<User> {
     const existing = await this.usersRepository.findOne({ where: { phone } });
     if (existing) {
       return assertCustomerCanOwnPets(existing);
     }
 
+    const normalizedEmail = email?.trim() || null;
+    if (normalizedEmail) {
+      const existingEmail = await this.usersRepository.findOne({
+        where: { email: normalizedEmail },
+      });
+      if (existingEmail) {
+        throw new ConflictException('Email này đã được sử dụng');
+      }
+    }
+
+    const normalizedAddress = address?.trim() || null;
+
     return this.usersRepository.save(
       this.usersRepository.create({
         phone,
-        fullName: fullName ?? 'Khách hàng',
-        email: email ?? null,
+        fullName: fullName?.trim() || 'Khách hàng',
+        email: normalizedEmail,
+        address: normalizedAddress,
         role: Role.PET_OWNER,
         passwordHash: null,
       }),

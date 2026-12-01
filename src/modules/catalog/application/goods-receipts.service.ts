@@ -29,7 +29,6 @@ import {
 import { QueryGoodsReceiptsDto } from '@/modules/catalog/presentation/dto/query-goods-receipts.dto';
 
 const SORTABLE_COLUMNS = new Set(['receivedDate', 'totalAmount', 'createdAt']);
-const DETAIL_RELATIONS = ['items', 'items.item', 'supplier', 'branch', 'purchaseOrder'];
 
 @Injectable()
 export class GoodsReceiptsService {
@@ -68,6 +67,14 @@ export class GoodsReceiptsService {
           note: dto.note ?? null,
         }),
       );
+      const receiptCode =
+        receipt.receiptCode ??
+        (
+          await em.findOneOrFail(GoodsReceipt, {
+            where: { id: receipt.id },
+            select: ['id', 'receiptCode'],
+          })
+        ).receiptCode;
 
       for (const line of dto.items) {
         const batch = await this.inventoryService.receive(
@@ -84,7 +91,7 @@ export class GoodsReceiptsService {
             referenceType: InventoryReferenceType.GOODS_RECEIPT,
             referenceId: receipt.id,
             performedByUserId: receivedByUserId ?? null,
-            note: `Nhap theo phieu ${receipt.receiptCode}`,
+            note: `Nhập theo phiếu ${receiptCode}`,
           },
           em,
         );
@@ -156,10 +163,17 @@ export class GoodsReceiptsService {
   }
 
   async findOne(id: string): Promise<GoodsReceipt> {
-    const receipt = await this.receiptsRepository.findOne({
-      where: { id },
-      relations: DETAIL_RELATIONS,
-    });
+    const receipt = await this.receiptsRepository
+      .createQueryBuilder('receipt')
+      .withDeleted()
+      .leftJoinAndSelect('receipt.supplier', 'supplier')
+      .leftJoinAndSelect('receipt.branch', 'branch')
+      .leftJoinAndSelect('receipt.purchaseOrder', 'purchaseOrder')
+      .leftJoinAndSelect('receipt.items', 'line', 'line.deletedAt IS NULL')
+      .leftJoinAndSelect('line.item', 'item')
+      .where('receipt.id = :id', { id })
+      .andWhere('receipt.deletedAt IS NULL')
+      .getOne();
     if (!receipt) {
       throw new NotFoundException('Không tìm thấy phiếu nhập kho');
     }

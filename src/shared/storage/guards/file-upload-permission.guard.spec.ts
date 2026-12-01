@@ -159,6 +159,26 @@ describe('FileUploadPermissionGuard', () => {
     });
   });
 
+  describe('branch-images', () => {
+    it('cho phép tài khoản có quyền BRANCH_MANAGE', async () => {
+      const resolver = makeResolver([Permission.BRANCH_MANAGE]);
+      const guard = new FileUploadPermissionGuard(resolver);
+
+      await expect(
+        guard.canActivate(makeContext(FileCategory.BRANCH_IMAGE, { role: Role.ADMIN })),
+      ).resolves.toBe(true);
+    });
+
+    it('trả 403 Forbidden khi thiếu quyền BRANCH_MANAGE', async () => {
+      const resolver = makeResolver([Permission.CATALOG_MANAGE]);
+      const guard = new FileUploadPermissionGuard(resolver);
+
+      await expect(
+        guard.canActivate(makeContext(FileCategory.BRANCH_IMAGE, { role: Role.RECEPTIONIST })),
+      ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
   describe('exam-attachments', () => {
     it.each([Permission.MEDICAL_RECORD_CREATE, Permission.MEDICAL_RECORD_UPDATE])(
       'cho phép tài khoản có quyền %s',

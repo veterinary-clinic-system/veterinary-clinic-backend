@@ -59,4 +59,10 @@ export class ConfirmStockTakeDto {
   @IsString()
   @MaxLength(500)
   note?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CountStockTakeItemDto)
+  items?: CountStockTakeItemDto[];
 }

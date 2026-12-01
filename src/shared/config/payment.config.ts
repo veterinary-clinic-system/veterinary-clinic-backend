@@ -12,11 +12,9 @@ export default registerAs('payment', () => ({
 
   sepay: {
     accountNumber: process.env.SEPAY_ACCOUNT_NUMBER,
-
-    bankCode: process.env.SEPAY_BANK_CODE,
+    bankCode: process.env.SEPAY_BANK_CODE?.trim() || 'TCB',
     apiKey: process.env.SEPAY_API_KEY,
-    qrEndpoint: process.env.SEPAY_QR_ENDPOINT ?? 'https://vietqr.app/img',
-
-    transferPrefix: process.env.SEPAY_TRANSFER_PREFIX ?? 'VETCARE',
+    qrEndpoint: process.env.SEPAY_QR_ENDPOINT?.trim() || 'https://qr.sepay.vn/img',
+    transferPrefix: process.env.SEPAY_TRANSFER_PREFIX?.trim() || 'VETCARE',
   },
 }));

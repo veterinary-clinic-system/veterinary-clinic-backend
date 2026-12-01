@@ -32,6 +32,7 @@ import { Branch } from '@/modules/organization/domain/entities/branch.entity';
 import { DoctorBreak } from '@/modules/scheduling/domain/entities/doctor-break.entity';
 import { DoctorShift } from '@/modules/scheduling/domain/entities/doctor-shift.entity';
 import { BRANCH_SCOPED_ROLES, Role } from '@/shared/common/enums/role.enum';
+import { Permission } from '@/shared/common/enums/permission.enum';
 import { PaginationQueryDto } from '@/shared/common/dto/pagination-query.dto';
 import { PaginatedResultDto } from '@/shared/common/dto/paginated-result.dto';
 import {
@@ -48,6 +49,9 @@ import { UpdateDoctorShiftDto } from '@/modules/identity/presentation/dto/update
 import { CreateDoctorBreakDto } from '@/modules/identity/presentation/dto/create-doctor-break.dto';
 import { UpdateDoctorBreakDto } from '@/modules/identity/presentation/dto/update-doctor-break.dto';
 import { PublicDoctorDto } from '@/modules/identity/presentation/dto/public-doctor.dto';
+import { PermissionsService } from './permissions.service';
+
+export type UserWithPermissions = User & { permissions: Permission[] };
 
 const BCRYPT_ROUNDS = 12;
 
@@ -73,6 +77,7 @@ export class UsersService {
     @InjectDataSource() private readonly dataSource: DataSource,
     @Inject(AUDIT_RECORDER) private readonly auditRecorder: AuditRecorder,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    private readonly permissionsService: PermissionsService,
   ) {}
 
   async create(dto: CreateUserDto): Promise<User> {
@@ -199,7 +204,7 @@ export class UsersService {
     return this.findOne(id);
   }
 
-  async getMe(userId: string): Promise<User> {
+  async getMe(userId: string): Promise<UserWithPermissions> {
     const user = await this.usersRepository.findOne({
       where: { id: userId },
       relations: ['doctorProfile'],
@@ -207,7 +212,8 @@ export class UsersService {
     if (!user) {
       throw new NotFoundException('Không tìm thấy người dùng');
     }
-    return user;
+    const permissions = Array.from(await this.permissionsService.getPermissionsForRole(user.role));
+    return Object.assign(user, { permissions });
   }
 
   async updatePassword(userId: string, dto: UpdatePasswordDto): Promise<void> {
@@ -231,7 +237,7 @@ export class UsersService {
   }
 
   /** Chủ nuôi tự sửa hồ sơ (họ tên, email, ngày sinh, địa chỉ, ảnh đại diện). */
-  async updateMyProfile(userId: string, dto: UpdateMyProfileDto): Promise<User> {
+  async updateMyProfile(userId: string, dto: UpdateMyProfileDto): Promise<UserWithPermissions> {
     const user = await this.getMe(userId);
     if (user.role !== Role.PET_OWNER) {
       throw new ForbiddenException('Nhân viên đổi thông tin qua quản trị viên');
@@ -385,7 +391,13 @@ export class UsersService {
     if (!doctor) {
       throw new NotFoundException('Không tìm thấy bác sĩ');
     }
-    return this.toPublicDoctor(doctor);
+
+    const shifts = await this.doctorShiftsRepository.find({
+      where: { doctorId: doctor.id, active: true },
+      order: { dayOfWeek: 'ASC', startTime: 'ASC' },
+    });
+
+    return this.toPublicDoctor(doctor, shifts);
   }
 
   async updateDoctor(id: string, dto: UpdateDoctorDto): Promise<Doctor> {
@@ -633,14 +645,30 @@ export class UsersService {
     return doctor;
   }
 
-  private toPublicDoctor(doctor: Doctor): PublicDoctorDto {
+  private toPublicDoctor(doctor: Doctor, shifts?: DoctorShift[]): PublicDoctorDto {
     return {
       id: doctor.id,
       fullName: doctor.fullName,
       avatarUrl: doctor.avatarUrl,
       yearOfStart: doctor.yearOfStart,
       specialization: doctor.specialization,
-      branch: doctor.branch ? { id: doctor.branch.id, branchName: doctor.branch.branchName } : null,
+      branch: doctor.branch
+        ? {
+            id: doctor.branch.id,
+            branchName: doctor.branch.branchName,
+            address: doctor.branch.address,
+            phone: doctor.branch.phone,
+          }
+        : null,
+      ...(shifts !== undefined
+        ? {
+            shifts: shifts.map((shift) => ({
+              dayOfWeek: shift.dayOfWeek,
+              startTime: shift.startTime,
+              endTime: shift.endTime,
+            })),
+          }
+        : {}),
     };
   }
 }

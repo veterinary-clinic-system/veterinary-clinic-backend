@@ -23,7 +23,6 @@ import {
 import { QueryStockTakesDto } from '@/modules/catalog/presentation/dto/query-stock-takes.dto';
 
 const SORTABLE_COLUMNS = new Set(['takenDate', 'createdAt', 'confirmedAt']);
-const DETAIL_RELATIONS = ['items', 'items.item', 'branch'];
 
 @Injectable()
 export class StockTakesService {
@@ -49,7 +48,9 @@ export class StockTakesService {
           : { branchId: dto.branchId },
       });
       if (inventoryItems.length === 0) {
-        throw new BadRequestException('Chi nhánh chưa có mặt hàng nào để kiểm kê');
+        throw new BadRequestException(
+          'Chi nhánh chưa có mặt hàng tồn kho nào để kiểm kê. Vui lòng tạo phiếu nhập hàng hoặc cập nhật tồn kho trước khi tạo phiếu kiểm kê.',
+        );
       }
       if (dto.inventoryItemIds?.length && inventoryItems.length !== dto.inventoryItemIds.length) {
         throw new BadRequestException('Một hoặc nhiều dòng tồn kho không thuộc chi nhánh này');
@@ -106,10 +107,15 @@ export class StockTakesService {
   }
 
   async findOne(id: string): Promise<StockTake> {
-    const stockTake = await this.stockTakesRepository.findOne({
-      where: { id },
-      relations: DETAIL_RELATIONS,
-    });
+    const stockTake = await this.stockTakesRepository
+      .createQueryBuilder('stockTake')
+      .withDeleted()
+      .leftJoinAndSelect('stockTake.branch', 'branch')
+      .leftJoinAndSelect('stockTake.items', 'line', 'line.deletedAt IS NULL')
+      .leftJoinAndSelect('line.item', 'item')
+      .where('stockTake.id = :id', { id })
+      .andWhere('stockTake.deletedAt IS NULL')
+      .getOne();
     if (!stockTake) {
       throw new NotFoundException('Không tìm thấy phiếu kiểm kê');
     }
@@ -148,15 +154,48 @@ export class StockTakesService {
     const stockTake = await this.findOne(id);
     this.assertDraft(stockTake);
 
-    const counted = (stockTake.items ?? []).filter((line) => line.countedQuantity !== null);
+    const lineById = new Map((stockTake.items ?? []).map((line) => [line.id, line]));
+    const pendingCounts = dto.items ?? [];
+    for (const count of pendingCounts) {
+      if (!lineById.has(count.stockTakeItemId)) {
+        throw new BadRequestException('Dòng kiểm kê không thuộc phiếu này');
+      }
+    }
+
+    const effectiveLines = (stockTake.items ?? []).map((line) => ({
+      ...line,
+      countedQuantity: line.countedQuantity,
+      note: line.note,
+    }));
+    const effectiveById = new Map(effectiveLines.map((line) => [line.id, line]));
+    for (const count of pendingCounts) {
+      const target = effectiveById.get(count.stockTakeItemId)!;
+      target.countedQuantity = count.countedQuantity;
+      if (count.note !== undefined) {
+        target.note = count.note ?? null;
+      }
+    }
+
+    const counted = effectiveLines.filter((line) => line.countedQuantity !== null);
     if (counted.length === 0) {
       throw new ConflictException('Chưa đếm dòng nào - không có gì để xác nhận');
     }
 
     await this.dataSource.transaction(async (em) => {
+      for (const count of pendingCounts) {
+        await em.update(
+          StockTakeItem,
+          { id: count.stockTakeItemId },
+          {
+            countedQuantity: count.countedQuantity,
+            ...(count.note !== undefined ? { note: count.note ?? null } : {}),
+          },
+        );
+      }
+
       for (const line of counted) {
-        const discrepancy = line.discrepancy;
-        if (discrepancy === null || discrepancy === 0) {
+        const discrepancy = line.countedQuantity! - line.systemQuantity;
+        if (discrepancy === 0) {
           continue;
         }
 
@@ -172,7 +211,7 @@ export class StockTakesService {
             note:
               line.note ??
               dto.note ??
-              `Kiem ke ${stockTake.stockTakeCode}: he thong ${line.systemQuantity}, dem ${line.countedQuantity}`,
+              `Kiểm kê ${stockTake.stockTakeCode}: hệ thống ${line.systemQuantity}, đếm ${line.countedQuantity}`,
             referenceType: InventoryReferenceType.STOCK_TAKE,
             referenceId: stockTake.id,
             performedByUserId: confirmedByUserId ?? null,
@@ -181,9 +220,9 @@ export class StockTakesService {
         );
       }
 
-      await em.update(
+      const updated = await em.update(
         StockTake,
-        { id: stockTake.id },
+        { id: stockTake.id, status: StockTakeStatus.DRAFT },
         {
           status: StockTakeStatus.CONFIRMED,
           confirmedByUserId: confirmedByUserId ?? null,
@@ -191,6 +230,11 @@ export class StockTakesService {
           note: dto.note ?? stockTake.note,
         },
       );
+      if (!updated.affected) {
+        throw new ConflictException(
+          `Phiếu ${stockTake.stockTakeCode} đã thay đổi trạng thái, không thể xác nhận lại`,
+        );
+      }
     });
 
     return this.findOne(id);

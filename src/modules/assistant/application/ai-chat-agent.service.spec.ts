@@ -779,4 +779,71 @@ describe('AiChatAgentService', () => {
       expect(lastTriageCall[0].symptomText).not.toContain('co giật');
     });
   });
+
+  describe('FIX-15: thứ tự BLUE (Nhẹ) cao hơn GREEN (Định kỳ)', () => {
+    it('BLUE (Nhẹ) hiển thị nhãn NHẸ và gợi ý đặt lịch khám (suggestBooking: true)', async () => {
+      aiProvider.triage.mockResolvedValue({
+        priorityColor: PriorityColor.BLUE,
+        suspectedGroups: [],
+        extractedKeywords: ['hôi miệng'],
+        nlpConfidence: 0.72,
+        cvConfidence: null,
+        overallConfidence: 0.72,
+        raw: { triage_result: { reasoning: 'Triệu chứng nhẹ.' } },
+        modelVersion: 'jev',
+      });
+
+      const reply = await ask('Chó nhà em hơi hôi miệng và có cao răng');
+
+      expect(reply.triage?.priorityColor).toBe(PriorityColor.BLUE);
+      expect(reply.reply).toContain('NHẸ - ít khẩn cấp');
+      expect(reply.suggestBooking).toBe(true);
+    });
+
+    it('GREEN (Định kỳ) hiển thị nhãn ĐỊNH KỲ và đặt suggestBooking: false', async () => {
+      aiProvider.triage.mockResolvedValue({
+        priorityColor: PriorityColor.GREEN,
+        suspectedGroups: [],
+        extractedKeywords: [],
+        nlpConfidence: 0.85,
+        cvConfidence: null,
+        overallConfidence: 0.85,
+        raw: { triage_result: { reasoning: 'Ổn định, khám định kỳ.' } },
+        modelVersion: 'jev',
+      });
+
+      const reply = await ask(
+        'Bé vẫn ăn uống bình thường, em muốn hỏi thăm định kỳ',
+        undefined,
+        null,
+        {
+          images: ['https://cdn.example.com/media/healthy.jpg'],
+        },
+      );
+
+      expect(reply.triage?.priorityColor).toBe(PriorityColor.GREEN);
+      expect(reply.reply).toContain('ĐỊNH KỲ - theo dõi và chăm sóc thông thường');
+      expect(reply.suggestBooking).toBe(false);
+    });
+
+    it('lưới an toàn nâng GREEN -> BLUE khi mô tả có dấu hiệu nhẹ bị bỏ sót', async () => {
+      aiProvider.triage.mockResolvedValue({
+        priorityColor: PriorityColor.GREEN,
+        suspectedGroups: [],
+        extractedKeywords: [],
+        nlpConfidence: 0.5,
+        cvConfidence: null,
+        overallConfidence: 0.5,
+        raw: { triage_result: { reasoning: 'Không có dấu hiệu.' } },
+        modelVersion: 'jev',
+      });
+
+      const reply = await ask('Bé nhà em bị hôi miệng và có cao răng', undefined, null, {
+        images: ['https://cdn.example.com/media/teeth.jpg'],
+      });
+
+      expect(reply.triage?.priorityColor).toBe(PriorityColor.BLUE);
+      expect(reply.suggestBooking).toBe(true);
+    });
+  });
 });

@@ -97,6 +97,14 @@ const YELLOW_SIGNS: Sign[] = [
   { label: 'uống / tiểu nhiều bất thường', pattern: /\b(uong nhieu nuoc|tieu nhieu)\b/ },
 ];
 
+const BLUE_SIGNS: Sign[] = [
+  { label: 'hôi miệng / cao răng', pattern: /\b(hoi mieng|cao rang|voi rang|mang bam)\b/ },
+  { label: 'kén ăn / ăn hơi ít', pattern: /\b(ken an|bieng an nhe|an hoi it)\b/ },
+  { label: 'liếm chân / liếm lông nhiều', pattern: /\b(liem chan|liem long)\b/ },
+  { label: 'nấc cụt / ợ hơi nhẹ', pattern: /\b(nac cut|o hoi)\b/ },
+  { label: 'móng dài / vấn đề móng nhẹ', pattern: /\b(mong dai|mong quap|gay mong)\b/ },
+];
+
 const NEGATION_BEFORE = /\b(khong|chua|het|da het|ko)\s+$/;
 /** "2 ngày nay", "mấy ngày", "cả tuần" - bệnh kéo dài làm ca nhiều dấu hiệu nặng thêm một bậc. */
 const PROLONGED = /\b([2-9]|\d{2}|hai|ba|bon|nam|may|vai|nhieu) ngay\b|\btuan\b/;
@@ -130,14 +138,17 @@ export function keywordTriage(symptomText: string): AiTriageResult {
   const red = matchSigns(text, RED_SIGNS);
   const orange = matchSigns(text, ORANGE_SIGNS);
   const yellow = matchSigns(text, YELLOW_SIGNS);
+  const blue = matchSigns(text, BLUE_SIGNS);
 
+  // Thứ tự ưu tiên: RED (0) > ORANGE (1) > YELLOW (2) > BLUE (3: Nhẹ) > GREEN (4: Định kỳ).
   let priorityColor = PriorityColor.GREEN;
   if (red.length > 0) priorityColor = PriorityColor.RED;
   else if (orange.length > 0) priorityColor = PriorityColor.ORANGE;
   else if (yellow.length >= 2 && PROLONGED.test(text)) priorityColor = PriorityColor.ORANGE;
   else if (yellow.length > 0) priorityColor = PriorityColor.YELLOW;
+  else if (blue.length > 0) priorityColor = PriorityColor.BLUE;
 
-  const signs = [...red, ...orange, ...yellow];
+  const signs = [...red, ...orange, ...yellow, ...blue];
   const reasoning =
     'Dịch vụ AI đang tạm không phản hồi nên đây là đánh giá nhanh theo từ khoá trong mô tả: ' +
     (signs.length > 0
@@ -156,7 +167,7 @@ export function keywordTriage(symptomText: string): AiTriageResult {
     raw: {
       fallback: 'keyword-rules',
       triage_result: { color_code: priorityColor, reasoning },
-      matched: { red, orange, yellow },
+      matched: { red, orange, yellow, blue },
     },
     modelVersion: KEYWORD_TRIAGE_MODEL_VERSION,
   };

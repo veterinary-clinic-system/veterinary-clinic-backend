@@ -117,7 +117,7 @@ describe('QueueService - luot cho dang mo chi tinh trong ngay', () => {
         QueueStatus.ASSIGNED,
       ]);
       expect(cancelPatch).toMatchObject({ status: QueueStatus.CANCELLED, finishedAt: NOW });
-      expect(cancelPatch.cancelReason).toBeTruthy();
+      expect(cancelPatch.cancelReason).toContain('Tự đóng');
       expect(realtimeGateway.emitQueueChanged).toHaveBeenCalledTimes(1);
     });
 

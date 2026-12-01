@@ -14,7 +14,10 @@ import { Doctor } from '@/modules/identity/domain/entities/doctor.entity';
 import { Branch } from '@/modules/organization/domain/entities/branch.entity';
 import { Pet } from '@/modules/pets/domain/entities/pet.entity';
 import { Appointment } from '@/modules/scheduling/domain/entities/appointment.entity';
+import type { AppointmentPaymentSummary } from '@/modules/scheduling/domain/appointment-payment-summary';
 import { DoctorBreak } from '@/modules/scheduling/domain/entities/doctor-break.entity';
+import { InvoiceStatus } from '@/shared/common/enums/invoice-status.enum';
+import { PaymentMethod } from '@/shared/common/enums/payment-method.enum';
 import {
   AppointmentStatus,
   SLOT_BLOCKING_STATUSES,
@@ -294,11 +297,13 @@ export class AppointmentsService {
         'service',
         'service.item',
         'cancelledBy',
+        'invoice',
       ],
     });
     if (!appointment) {
       throw new NotFoundException('Không tìm thấy lịch hẹn');
     }
+    await this.attachPaymentSummaries([appointment]);
     return appointment;
   }
 
@@ -311,11 +316,13 @@ export class AppointmentsService {
   }
 
   async listForOwner(actor: AuthenticatedUser): Promise<Appointment[]> {
-    return this.appointmentsRepository.find({
+    const appointments = await this.appointmentsRepository.find({
       where: { pet: { ownerId: actor.userId } },
-      relations: ['pet', 'doctor', 'branch', 'service', 'service.item'],
+      relations: ['pet', 'doctor', 'branch', 'service', 'service.item', 'invoice'],
       order: { startAt: 'DESC' },
     });
+    await this.attachPaymentSummaries(appointments);
+    return appointments;
   }
 
   async listForStaff(
@@ -334,7 +341,8 @@ export class AppointmentsService {
       .leftJoinAndSelect('appointment.doctor', 'doctor')
       .leftJoinAndSelect('appointment.branch', 'branch')
       .leftJoinAndSelect('appointment.service', 'service')
-      .leftJoinAndSelect('service.item', 'item');
+      .leftJoinAndSelect('service.item', 'item')
+      .leftJoinAndSelect('appointment.invoice', 'invoice');
 
     if (query.branchId)
       qb.andWhere('appointment.branchId = :branchId', { branchId: query.branchId });
@@ -354,7 +362,93 @@ export class AppointmentsService {
       .take(query.limit);
 
     const [data, total] = await qb.getManyAndCount();
+    await this.attachPaymentSummaries(data);
     return new PaginatedResultDto(data, total, query.page, query.limit);
+  }
+
+  /**
+   * Gắn tóm tắt thanh toán (`paymentSummary`) bằng 1 truy vấn tổng hợp duy nhất theo `invoice_id`
+   * trên bảng `payments` (không N+1). Trả `null` nếu lịch hẹn chưa xuất hóa đơn.
+   */
+  private async attachPaymentSummaries(appointments: Appointment[]): Promise<void> {
+    if (appointments.length === 0) return;
+
+    const invoiceIds = Array.from(
+      new Set(
+        appointments
+          .map((appointment) => appointment.invoice?.id)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0),
+      ),
+    );
+
+    if (invoiceIds.length === 0) {
+      for (const appointment of appointments) {
+        appointment.paymentSummary = null;
+      }
+      return;
+    }
+
+    const rows: Array<{
+      invoiceId: string;
+      paidAmount: string | number;
+      paymentMethods: string[] | null;
+      lastPaidAt: Date | string | null;
+    }> = await this.dataSource.query(
+      `
+      SELECT
+        p.invoice_id AS "invoiceId",
+        COALESCE(SUM(p.amount), 0)::bigint AS "paidAmount",
+        ARRAY_REMOVE(ARRAY_AGG(DISTINCT p.method::text), NULL) AS "paymentMethods",
+        MAX(p.paid_at) AS "lastPaidAt"
+      FROM payments p
+      WHERE p.invoice_id = ANY($1::uuid[])
+        AND p.status = 'SUCCESS'
+        AND p.deleted_at IS NULL
+      GROUP BY p.invoice_id
+      `,
+      [invoiceIds],
+    );
+
+    const aggByInvoiceId = new Map(rows.map((row) => [row.invoiceId, row]));
+
+    for (const appointment of appointments) {
+      const invoice = appointment.invoice;
+      if (!invoice) {
+        appointment.paymentSummary = null;
+        continue;
+      }
+
+      const agg = aggByInvoiceId.get(invoice.id);
+      const totalAmount = Number(invoice.totalAmount ?? 0);
+      const paidAmount = Number(agg?.paidAmount ?? 0);
+      const aggregatedMethods = (agg?.paymentMethods ?? []).filter(Boolean) as PaymentMethod[];
+      const paymentMethods =
+        aggregatedMethods.length > 0
+          ? aggregatedMethods
+          : invoice.paymentMethod
+            ? [invoice.paymentMethod]
+            : [];
+      const paymentMethod = invoice.paymentMethod ?? paymentMethods[0] ?? null;
+      const remainingAmount =
+        invoice.status === InvoiceStatus.CANCELLED || invoice.status === InvoiceStatus.REFUNDED
+          ? 0
+          : Math.max(0, totalAmount - paidAmount);
+      const paidAt = invoice.paidAt ?? (agg?.lastPaidAt ? new Date(agg.lastPaidAt) : null);
+
+      const summary: AppointmentPaymentSummary = {
+        invoiceId: invoice.id,
+        invoiceCode: invoice.invoiceCode,
+        status: invoice.status,
+        paymentMethod,
+        paymentMethods,
+        totalAmount,
+        paidAmount,
+        remainingAmount,
+        paid: Boolean(invoice.paid),
+        paidAt,
+      };
+      appointment.paymentSummary = summary;
+    }
   }
 
   async getWeekCalendar(
@@ -610,7 +704,7 @@ export class AppointmentsService {
     if (actor.role === Role.PET_OWNER) {
       await this.findOneForOwner(id, actor);
     }
-    return this.finishAbnormally(id, AppointmentStatus.CANCELLED, dto.reason, actor);
+    return this.finishAbnormally(id, AppointmentStatus.CANCELLED, dto.reason.trim(), actor);
   }
 
   async markNoShow(id: string, dto: MarkNoShowDto, actor: AuthenticatedUser): Promise<Appointment> {

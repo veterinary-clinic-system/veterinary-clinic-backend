@@ -3,9 +3,9 @@ import { CallMedia, CallStatus, MessageKind } from '@/shared/common/enums/messag
 const PREVIEW_MAX_LENGTH = 120;
 
 /** Dòng tóm tắt hiện ở danh sách cuộc trò chuyện. */
-export function messagePreview(kind: MessageKind, body: string | null): string {
+export function messagePreview(kind: MessageKind, body: string | null, imageCount = 0): string {
   if (kind === MessageKind.IMAGE && !body) {
-    return '[Hình ảnh]';
+    return imageCount > 1 ? `[Đã gửi ${imageCount} hình ảnh]` : '[Hình ảnh]';
   }
   const text = (body ?? '').replace(/\s+/g, ' ').trim();
   return text.length > PREVIEW_MAX_LENGTH ? `${text.slice(0, PREVIEW_MAX_LENGTH - 1)}…` : text;

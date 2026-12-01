@@ -3,6 +3,14 @@ import { Specialization } from '@/shared/common/enums/specialization.enum';
 export class PublicDoctorBranchDto {
   id: string;
   branchName: string;
+  address: string;
+  phone: string;
+}
+
+export class PublicDoctorShiftDto {
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
 }
 
 export class PublicDoctorDto {
@@ -12,4 +20,5 @@ export class PublicDoctorDto {
   yearOfStart: number | null;
   specialization: Specialization[];
   branch: PublicDoctorBranchDto | null;
+  shifts?: PublicDoctorShiftDto[];
 }

@@ -88,6 +88,17 @@ describe('validateEnv', () => {
       expect(() => validateEnv({ ...prodConfig, PAYMENT_PROVIDER: 'manual' })).not.toThrow();
     });
 
+    it('chấp nhận cấu hình production với số tài khoản Techcombank 3693299999 và API key thật (FIX-10)', () => {
+      expect(() =>
+        validateEnv({
+          ...validProdSepay,
+          SEPAY_ACCOUNT_NUMBER: '3693299999',
+          SEPAY_BANK_CODE: 'TCB',
+          SEPAY_QR_ENDPOINT: 'https://qr.sepay.vn/img',
+        }),
+      ).not.toThrow();
+    });
+
     it('chấp nhận cấu hình production với số tài khoản và API key SePay thật', () => {
       expect(() => validateEnv(validProdSepay)).not.toThrow();
     });

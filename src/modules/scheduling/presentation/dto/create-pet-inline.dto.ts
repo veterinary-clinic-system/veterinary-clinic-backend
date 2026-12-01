@@ -16,6 +16,7 @@ import {
   IsRecentBirthDate,
   MAX_PET_AGE_YEARS,
 } from '@/shared/common/validation/is-recent-birth-date.validator';
+import { IsValidPetName } from '@/shared/common/validation/is-valid-pet-name.validator';
 import {
   PET_MAX_WEIGHT_KG,
   PET_MIN_WEIGHT_KG,
@@ -30,6 +31,7 @@ export class CreatePetInlineDto {
   @MaxLength(PET_NAME_MAX_LENGTH, {
     message: `Tên thú cưng không được vượt quá ${PET_NAME_MAX_LENGTH} ký tự`,
   })
+  @IsValidPetName()
   name: string;
 
   @IsOptional()

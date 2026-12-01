@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -74,19 +75,18 @@ export class PetsController {
   }
 
   /**
-   * Xoá hồ sơ chủ nuôi tạo nhầm. Chỉ cho xoá bé CHƯA có lịch sử (lịch hẹn, bệnh án, hoá
-   * đơn...) - hồ sơ đã có lịch sử là dữ liệu y tế của phòng khám, xoá mềm sẽ làm hỏng các màn
-   * hình nhân viên đang nối tới bé.
+   * FIX-12: Khóa quyền chủ nuôi xóa hồ sơ thú cưng để bảo toàn bệnh án và lịch sử khám.
+   * Giữ route trả 403 tiếng Việt rõ ràng nhằm chặn cả API trực tiếp lẫn APK Mobile cũ.
    */
   @Roles(Role.PET_OWNER)
   @Audit({ action: AuditAction.DELETE, entity: 'Pet' })
   @Delete('mine/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  async removeMine(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() actor: AuthenticatedUser,
-  ): Promise<void> {
-    await this.petsService.removeMine(id, actor);
+  removeMine(@Param('id', ParseUUIDPipe) id: string): never {
+    void id;
+    throw new ForbiddenException(
+      'Chủ nuôi không được xóa hồ sơ thú cưng để bảo toàn bệnh án và lịch sử khám. Vui lòng liên hệ phòng khám nếu cần hỗ trợ.',
+    );
   }
 
   @Roles(Role.PET_OWNER)

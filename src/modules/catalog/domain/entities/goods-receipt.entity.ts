@@ -10,7 +10,7 @@ import { Supplier } from './supplier.entity';
 @Entity({ name: 'goods_receipts' })
 @Index('idx_goods_receipts_branch_received', ['branchId', 'receivedDate'])
 export class GoodsReceipt extends BaseEntity {
-  @Column({ name: 'receipt_code', length: 32 })
+  @Column({ name: 'receipt_code', length: 32, insert: false, update: false })
   receiptCode: string;
 
   @ManyToOne(() => PurchaseOrder, { onDelete: 'SET NULL', nullable: true })

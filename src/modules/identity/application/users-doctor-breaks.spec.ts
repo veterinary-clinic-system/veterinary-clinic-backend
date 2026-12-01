@@ -69,6 +69,9 @@ describe('UsersService doctor breaks & updateDoctor branch sync (BUG-07 & BUG-14
     const redis = {
       del: jest.fn().mockResolvedValue(1),
     };
+    const permissionsService = {
+      getPermissionsForRole: jest.fn().mockResolvedValue(new Set()),
+    };
 
     const service = new UsersService(
       {} as never,
@@ -80,6 +83,7 @@ describe('UsersService doctor breaks & updateDoctor branch sync (BUG-07 & BUG-14
       dataSource as never,
       {} as never,
       redis as never,
+      permissionsService as never,
     );
 
     return {

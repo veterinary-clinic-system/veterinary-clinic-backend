@@ -27,8 +27,8 @@ const PRIORITY_LABEL: Record<PriorityColor, string> = {
   [PriorityColor.RED]: 'Cấp cứu ngay',
   [PriorityColor.ORANGE]: 'Khẩn cấp',
   [PriorityColor.YELLOW]: 'Nên khám trong ngày',
-  [PriorityColor.GREEN]: 'Ít khẩn cấp',
-  [PriorityColor.BLUE]: 'Theo dõi và chăm sóc thông thường',
+  [PriorityColor.BLUE]: 'Nhẹ - ít khẩn cấp',
+  [PriorityColor.GREEN]: 'Định kỳ - theo dõi và chăm sóc thông thường',
 };
 
 @Injectable()
@@ -114,7 +114,7 @@ export class HttpAiPredictionAdapter implements AiPredictionProvider {
 
     return {
       reply: buildChatReply(response),
-      suggestBooking: response.triage_result.color_code !== PriorityColor.BLUE,
+      suggestBooking: response.triage_result.color_code !== PriorityColor.GREEN,
       sessionId: input.sessionId ?? randomUUID(),
     };
   }

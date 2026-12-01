@@ -17,6 +17,9 @@ export class Branch extends BaseEntity {
   @Column({ name: 'address', type: 'text' })
   address: string;
 
+  @Column({ name: 'image_url', type: 'text', nullable: true })
+  imageUrl: string | null;
+
   @Column({ name: 'active', default: true })
   active: boolean;
 

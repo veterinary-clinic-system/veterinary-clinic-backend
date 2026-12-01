@@ -1,7 +1,11 @@
+import 'reflect-metadata';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { Role } from '@/shared/common/enums/role.enum';
 import { MessageKind } from '@/shared/common/enums/messaging.enum';
 import { AuthenticatedUser } from '@/shared/common/interfaces/authenticated-user.interface';
+import { SendMessageDto } from '@/modules/messaging/presentation/dto/messaging.dto';
 import { MessagingService } from './messaging.service';
 
 const OWNER: AuthenticatedUser = {
@@ -230,15 +234,22 @@ describe('MessagingService - luồng tin nhắn', () => {
     );
   });
 
-  it('tin có ảnh được lưu loại IMAGE với xem trước [Hình ảnh]', async () => {
-    const { service, messages, conversations } = setup();
-    await service.sendMessage(DOCTOR, 'conv-1', {
+  it('tin có ảnh đơn tương thích ngược vẫn đồng bộ cả imageUrl và imageUrls', async () => {
+    const { service, messages, conversations, events } = setup();
+    const view = await service.sendMessage(DOCTOR, 'conv-1', {
       imageUrl: 'https://cdn.example.net/media/chat-images/a.jpg',
     });
 
     expect(messages.save).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: MessageKind.IMAGE, senderUserId: 'doctor-user' }),
+      expect.objectContaining({
+        kind: MessageKind.IMAGE,
+        senderUserId: 'doctor-user',
+        imageUrl: 'https://cdn.example.net/media/chat-images/a.jpg',
+        imageUrls: ['https://cdn.example.net/media/chat-images/a.jpg'],
+      }),
     );
+    expect(view.imageUrl).toBe('https://cdn.example.net/media/chat-images/a.jpg');
+    expect(view.imageUrls).toEqual(['https://cdn.example.net/media/chat-images/a.jpg']);
     expect(conversations.update).toHaveBeenCalledWith(
       'conv-1',
       expect.objectContaining({
@@ -246,6 +257,65 @@ describe('MessagingService - luồng tin nhắn', () => {
         doctorLastReadAt: expect.any(Date),
       }),
     );
+    expect(events.emitToUsers).toHaveBeenCalledWith(
+      ['owner-user', 'doctor-user'],
+      'message:new',
+      expect.objectContaining({
+        imageUrl: 'https://cdn.example.net/media/chat-images/a.jpg',
+        imageUrls: ['https://cdn.example.net/media/chat-images/a.jpg'],
+      }),
+    );
+  });
+
+  it('gửi nhiều ảnh cùng lúc: lưu imageUrls, đồng bộ imageUrl = ảnh đầu, preview số lượng và đẩy realtime (FIX-09)', async () => {
+    const { service, messages, conversations, events } = setup();
+    const urls = [
+      'https://cdn.example.net/media/chat-images/1.jpg',
+      'https://cdn.example.net/media/chat-images/2.jpg',
+      'https://cdn.example.net/media/chat-images/3.jpg',
+    ];
+    const view = await service.sendMessage(OWNER, 'conv-1', { imageUrls: urls });
+
+    expect(messages.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: MessageKind.IMAGE,
+        imageUrl: urls[0],
+        imageUrls: urls,
+      }),
+    );
+    expect(view.imageUrl).toBe(urls[0]);
+    expect(view.imageUrls).toEqual(urls);
+    expect(conversations.update).toHaveBeenCalledWith(
+      'conv-1',
+      expect.objectContaining({
+        lastMessagePreview: '[Đã gửi 3 hình ảnh]',
+      }),
+    );
+    expect(events.emitToUsers).toHaveBeenCalledWith(
+      ['owner-user', 'doctor-user'],
+      'message:new',
+      expect.objectContaining({
+        imageUrl: urls[0],
+        imageUrls: urls,
+      }),
+    );
+  });
+
+  it('SendMessageDto chặn vượt quá 10 ảnh hoặc URL không hợp lệ (FIX-09)', async () => {
+    const tooMany = plainToInstance(SendMessageDto, {
+      imageUrls: Array.from({ length: 11 }, (_, i) => `https://cdn.example.net/img-${i}.jpg`),
+    });
+    expect((await validate(tooMany)).length).toBeGreaterThan(0);
+
+    const invalidUrl = plainToInstance(SendMessageDto, {
+      imageUrls: ['not-a-valid-url'],
+    });
+    expect((await validate(invalidUrl)).length).toBeGreaterThan(0);
+
+    const validTen = plainToInstance(SendMessageDto, {
+      imageUrls: Array.from({ length: 10 }, (_, i) => `https://cdn.example.net/img-${i}.jpg`),
+    });
+    expect(await validate(validTen)).toHaveLength(0);
   });
 
   it('từ chối tin rỗng', async () => {

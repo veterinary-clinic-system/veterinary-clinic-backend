@@ -223,6 +223,43 @@ describe('SepayService', () => {
       },
     );
 
+    it('sinh URL qr.sepay.vn thật cho Techcombank 3693299999 kèm bankName trên production (FIX-10)', async () => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const configService = {
+        get: jest.fn(
+          (key: string) =>
+            ({
+              ...configValues,
+              'app.nodeEnv': 'production',
+              'payment.sepay.accountNumber': '3693299999',
+              'payment.sepay.bankCode': 'TCB',
+              'payment.sepay.qrEndpoint': 'https://qr.sepay.vn/img',
+              'payment.sepay.transferPrefix': 'VETCARE',
+            })[key],
+        ),
+      };
+      const { service, manager, paymentsService } = createService({ configService });
+      manager.findOne.mockImplementation(async (entity) =>
+        entity === Invoice
+          ? { id: 'invoice-1', invoiceCode: 'HD000001', status: InvoiceStatus.PENDING }
+          : null,
+      );
+      paymentsService.balanceOf.mockResolvedValue({ paidAmount: 0, outstandingAmount: 250_000 });
+      paymentsService.record.mockResolvedValue({ id: 'payment-1' });
+
+      const ticket = await service.createQrTicket('invoice-1');
+
+      expect(ticket).toMatchObject({
+        accountNumber: '3693299999',
+        bankCode: 'TCB',
+        bankName: 'Techcombank',
+        transferContent: 'VETCAREHD000001',
+        qrImageUrl:
+          'https://qr.sepay.vn/img?acc=3693299999&bank=TCB&amount=250000&des=VETCAREHD000001&template=compact',
+      });
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+
     it('chấp nhận số tài khoản thật trên production và không ghi cảnh báo', async () => {
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       const configService = {

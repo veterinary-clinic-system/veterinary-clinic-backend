@@ -158,8 +158,8 @@ const PRIORITY_TEXT: Record<PriorityColor, string> = {
   [PriorityColor.RED]: 'CẤP CỨU - cần can thiệp y tế ngay',
   [PriorityColor.ORANGE]: 'KHẨN CẤP - nên tới phòng khám trong 1-2 giờ',
   [PriorityColor.YELLOW]: 'NÊN KHÁM TRONG NGÀY',
-  [PriorityColor.GREEN]: 'ÍT KHẨN CẤP - có thể đặt lịch khám',
-  [PriorityColor.BLUE]: 'THEO DÕI TẠI NHÀ - triệu chứng nhẹ',
+  [PriorityColor.BLUE]: 'NHẸ - ít khẩn cấp, có thể đặt lịch khám',
+  [PriorityColor.GREEN]: 'ĐỊNH KỲ - theo dõi và chăm sóc thông thường',
 };
 
 const PRIORITY_ADVICE: Record<PriorityColor, string> = {
@@ -172,11 +172,11 @@ const PRIORITY_ADVICE: Record<PriorityColor, string> = {
   [PriorityColor.YELLOW]:
     'Bạn nên cho bé đi khám sớm. Trong lúc chờ: cho bé nghỉ nơi yên tĩnh, uống nước sạch từng ' +
     'chút một, theo dõi ăn uống và đi vệ sinh.',
-  [PriorityColor.GREEN]:
-    'Tình trạng hiện chưa đáng lo, nhưng bạn nên đặt lịch để bác sĩ kiểm tra. Theo dõi thêm ăn ' +
-    'uống, đi vệ sinh và tinh thần của bé.',
   [PriorityColor.BLUE]:
-    'Bạn có thể theo dõi tại nhà: giữ vệ sinh, cho ăn uống bình thường. Nếu triệu chứng kéo dài ' +
+    'Tình trạng hiện ở mức nhẹ, chưa đáng lo, nhưng bạn nên đặt lịch để bác sĩ kiểm tra. Theo dõi thêm ăn ' +
+    'uống, đi vệ sinh và tinh thần của bé.',
+  [PriorityColor.GREEN]:
+    'Bé hiện ổn định, phù hợp kiểm tra định kỳ hoặc theo dõi tại nhà: giữ vệ sinh, cho ăn uống bình thường. Nếu có biểu hiện bất thường kéo dài ' +
     'quá 2-3 ngày hoặc nặng hơn, hãy đặt lịch khám.',
 };
 
@@ -422,7 +422,7 @@ export class AiChatAgentService {
 
     if (triage || assessment) {
       const red = triage?.priorityColor === PriorityColor.RED;
-      const blue = triage?.priorityColor === PriorityColor.BLUE;
+      const routine = triage?.priorityColor === PriorityColor.GREEN;
       if (red) {
         return respond({
           intent: 'TRIAGE',
@@ -441,11 +441,11 @@ export class AiChatAgentService {
         reply:
           `${assessment}\n\n` +
           (clinicInfo ? `${clinicInfo}\n\n` : '') +
-          (blue
-            ? 'Nếu bạn vẫn muốn bác sĩ kiểm tra cho yên tâm, em có thể đặt lịch khám ngay.'
+          (routine
+            ? 'Nếu bạn vẫn muốn bác sĩ kiểm tra định kỳ cho yên tâm, em có thể đặt lịch khám ngay.'
             : '👉 Bạn có muốn em **đặt lịch khám** cho bé luôn không ạ?'),
         quickReplies: ['Đặt lịch khám ngay'],
-        suggestBooking: !blue,
+        suggestBooking: !routine,
         triage,
       });
     }

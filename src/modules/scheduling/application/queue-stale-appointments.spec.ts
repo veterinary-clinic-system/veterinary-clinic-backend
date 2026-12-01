@@ -50,12 +50,13 @@ describe('QueueService - tu dong lich hen cua cac ngay truoc', () => {
     expect((pendingWhere.startAt as FindOperator<Date>).value).toEqual(VN_MIDNIGHT);
     expect(pendingWhere.status).toBe(AppointmentStatus.PENDING);
     expect(pendingPatch).toMatchObject({ status: AppointmentStatus.CANCELLED, cancelledAt: NOW });
-    expect(pendingPatch.cancelReason).toBeTruthy();
+    expect(pendingPatch.cancelReason).toContain('Hệ thống tự huỷ');
 
     const [confirmedWhere, confirmedPatch] = appointmentsRepository.update.mock.calls[1];
     expect((confirmedWhere.startAt as FindOperator<Date>).value).toEqual(VN_MIDNIGHT);
     expect(confirmedWhere.status).toBe(AppointmentStatus.CONFIRMED);
     expect(confirmedPatch).toMatchObject({ status: AppointmentStatus.NO_SHOW, cancelledAt: NOW });
+    expect(confirmedPatch.cancelReason).toContain('khách không đến');
     expect(realtimeGateway.emitAppointmentChanged).toHaveBeenCalledTimes(1);
   });
 

@@ -1,3 +1,4 @@
+import { Permission } from '@/shared/common/enums/permission.enum';
 import { Role } from '@/shared/common/enums/role.enum';
 
 export interface AccessTokenPayload {
@@ -13,9 +14,22 @@ export interface RefreshTokenPayload {
   jti: string;
 }
 
+export interface AuthUserSummary {
+  id: string;
+  phone: string;
+  email: string | null;
+  fullName: string;
+  avatarUrl: string;
+  role: Role;
+  branchId: string | null;
+  active: boolean;
+  permissions: Permission[];
+}
+
 export interface TokenPair {
   accessToken: string;
   refreshToken: string;
+  user: AuthUserSummary;
 }
 
 export interface AuthRequestContext {

@@ -12,6 +12,7 @@ import { RegisterPetOwnerDto } from '@/modules/identity/presentation/dto/registe
 import { LoginDto } from '@/modules/identity/presentation/dto/login.dto';
 import { AUDIT_RECORDER, AuditRecorder } from '@/shared/common/audit/audit-recorder.port';
 import { AuditAction } from '@/shared/common/enums/audit-action.enum';
+import { PermissionsService } from './permissions.service';
 import {
   AccessTokenPayload,
   AuthRequestContext,
@@ -30,6 +31,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     @Inject(AUDIT_RECORDER) private readonly auditRecorder: AuditRecorder,
+    private readonly permissionsService: PermissionsService,
   ) {}
 
   async registerPetOwner(dto: RegisterPetOwnerDto): Promise<TokenPair> {
@@ -184,7 +186,23 @@ export class AuthService {
       }),
     );
 
-    return { accessToken, refreshToken };
+    const permissions = Array.from(await this.permissionsService.getPermissionsForRole(user.role));
+
+    return {
+      accessToken,
+      refreshToken,
+      user: {
+        id: user.id,
+        phone: user.phone,
+        email: user.email ?? null,
+        fullName: user.fullName,
+        avatarUrl: user.avatarUrl,
+        role: user.role,
+        branchId: user.branchId ?? null,
+        active: user.active,
+        permissions,
+      },
+    };
   }
 
   private hashToken(token: string): string {

@@ -42,6 +42,9 @@ export class Message {
   @Column({ name: 'image_url', type: 'text', nullable: true })
   imageUrl: string | null;
 
+  @Column({ name: 'image_urls', type: 'text', array: true, default: [] })
+  imageUrls: string[];
+
   @ManyToOne(() => CallSession, { onDelete: 'SET NULL', nullable: true })
   @JoinColumn({ name: 'call_id' })
   call?: CallSession | null;

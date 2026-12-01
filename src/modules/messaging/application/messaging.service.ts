@@ -65,6 +65,7 @@ export interface MessageView {
   kind: MessageKind;
   body: string | null;
   imageUrl: string | null;
+  imageUrls: string[];
   createdAt: Date;
   call: {
     id: string;
@@ -407,18 +408,25 @@ export class MessagingService {
   async sendMessage(
     actor: AuthenticatedUser,
     conversationId: string,
-    input: { body?: string | null; imageUrl?: string | null },
+    input: { body?: string | null; imageUrl?: string | null; imageUrls?: string[] | null },
   ): Promise<MessageView> {
     const me = await this.resolveParticipant(actor);
     const members = await this.loadMembership(me, conversationId);
 
     const body = input.body?.trim() || null;
-    const imageUrl = input.imageUrl?.trim() || null;
-    if (!body && !imageUrl) {
+    const normalizedUrls = (input.imageUrls ?? [])
+      .map((url) => url.trim())
+      .filter((url) => url.length > 0);
+    const legacyImageUrl = input.imageUrl?.trim() || null;
+    const imageUrls =
+      normalizedUrls.length > 0 ? normalizedUrls : legacyImageUrl ? [legacyImageUrl] : [];
+    const imageUrl = imageUrls[0] ?? null;
+
+    if (!body && imageUrls.length === 0) {
       throw new BadRequestException('Tin nhắn cần có nội dung hoặc hình ảnh');
     }
 
-    const kind = imageUrl ? MessageKind.IMAGE : MessageKind.TEXT;
+    const kind = imageUrls.length > 0 ? MessageKind.IMAGE : MessageKind.TEXT;
     const saved = await this.messages.save(
       this.messages.create({
         conversationId,
@@ -426,14 +434,17 @@ export class MessagingService {
         kind,
         body,
         imageUrl,
+        imageUrls,
         callId: null,
       }),
     );
 
+    const preview = messagePreview(kind, body, imageUrls.length);
+
     // Người gửi hiển nhiên đã đọc tới tin của chính mình.
     await this.conversations.update(conversationId, {
       lastMessageAt: saved.createdAt,
-      lastMessagePreview: messagePreview(kind, body),
+      lastMessagePreview: preview,
       ...(me.side === 'OWNER'
         ? { ownerLastReadAt: saved.createdAt }
         : { doctorLastReadAt: saved.createdAt }),
@@ -444,7 +455,7 @@ export class MessagingService {
     const recipientUserId = me.side === 'OWNER' ? members.doctorUserId : members.ownerUserId;
     this.notifyRecipient(recipientUserId, me.userId, (senderName) => ({
       title: senderName,
-      body: messagePreview(kind, body),
+      body: preview,
       url: `/messages/${conversationId}`,
     }));
     return view;
@@ -481,6 +492,7 @@ export class MessagingService {
         kind: MessageKind.CALL,
         body: text,
         imageUrl: null,
+        imageUrls: [],
         callId: call.id,
       }),
     );
@@ -584,13 +596,22 @@ export class MessagingService {
 
 function toMessageView(message: Message & { call?: CallSession | null }): MessageView {
   const call = message.call ?? null;
+  const imageUrls =
+    Array.isArray(message.imageUrls) && message.imageUrls.length > 0
+      ? message.imageUrls
+      : message.imageUrl
+        ? [message.imageUrl]
+        : [];
+  const imageUrl = message.imageUrl ?? imageUrls[0] ?? null;
+
   return {
     id: message.id,
     conversationId: message.conversationId,
     senderUserId: message.senderUserId,
     kind: message.kind,
     body: message.body,
-    imageUrl: message.imageUrl,
+    imageUrl,
+    imageUrls,
     createdAt: message.createdAt,
     call: call
       ? {

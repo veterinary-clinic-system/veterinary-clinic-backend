@@ -34,6 +34,42 @@ export interface SepayQrTicket {
   transferContent: string;
   accountNumber: string;
   bankCode: string;
+  bankName: string;
+}
+
+const DEFAULT_SEPAY_QR_ENDPOINT = 'https://qr.sepay.vn/img';
+const DEFAULT_SEPAY_TRANSFER_PREFIX = 'VETCARE';
+
+const SEPAY_BANK_NAMES: Record<string, string> = {
+  TCB: 'Techcombank',
+  TECHCOMBANK: 'Techcombank',
+  VCB: 'Vietcombank',
+  VIETCOMBANK: 'Vietcombank',
+  MB: 'MB Bank',
+  MBBANK: 'MB Bank',
+  ACB: 'ACB',
+  BIDV: 'BIDV',
+  ICB: 'VietinBank',
+  VIETINBANK: 'VietinBank',
+  VPB: 'VPBank',
+  VPBANK: 'VPBank',
+  TPB: 'TPBank',
+  TPBANK: 'TPBank',
+  VBA: 'Agribank',
+  AGRIBANK: 'Agribank',
+  STB: 'Sacombank',
+  SACOMBANK: 'Sacombank',
+  VIB: 'VIB',
+  SHB: 'SHB',
+  OCB: 'OCB',
+  MSB: 'MSB',
+  HDB: 'HDBank',
+  HDBANK: 'HDBank',
+};
+
+export function resolveSepayBankName(bankCode: string): string {
+  const normalized = bankCode.trim().toUpperCase();
+  return SEPAY_BANK_NAMES[normalized] ?? bankCode.trim();
 }
 
 export interface SepayWebhookResult {
@@ -64,10 +100,14 @@ export class SepayService {
     qrEndpoint: string;
     prefix: string;
   } {
-    const accountNumber = this.configService.get<string>('payment.sepay.accountNumber');
-    const bankCode = this.configService.get<string>('payment.sepay.bankCode');
-    const qrEndpoint = this.configService.get<string>('payment.sepay.qrEndpoint')!;
-    const prefix = this.configService.get<string>('payment.sepay.transferPrefix')!;
+    const accountNumber = this.configService.get<string>('payment.sepay.accountNumber')?.trim();
+    const bankCode = this.configService.get<string>('payment.sepay.bankCode')?.trim();
+    const qrEndpoint =
+      this.configService.get<string>('payment.sepay.qrEndpoint')?.trim() ||
+      DEFAULT_SEPAY_QR_ENDPOINT;
+    const prefix =
+      this.configService.get<string>('payment.sepay.transferPrefix')?.trim() ||
+      DEFAULT_SEPAY_TRANSFER_PREFIX;
     if (!accountNumber || !bankCode) {
       throw new InternalServerErrorException(
         'Chưa cấu hình SEPAY_ACCOUNT_NUMBER / SEPAY_BANK_CODE - không thể tạo mã QR SePay',
@@ -181,6 +221,7 @@ export class SepayService {
         transferContent,
         accountNumber,
         bankCode,
+        bankName: resolveSepayBankName(bankCode),
       };
     });
   }

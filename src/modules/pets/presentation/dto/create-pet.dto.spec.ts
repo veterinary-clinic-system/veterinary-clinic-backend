@@ -1,6 +1,9 @@
+import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CreatePetDto } from './create-pet.dto';
+import { UpdatePetDto } from './update-pet.dto';
+import { CreateOwnerPetDto, UpdateOwnerPetDto } from './owner-pet.dto';
 import { isRecentBirthDate } from '@/shared/common/validation/is-recent-birth-date.validator';
 import { translateDefaultMessage } from '@/shared/common/validation/validation-error.formatter';
 
@@ -25,8 +28,56 @@ describe('Hồ sơ thú cưng chặn dữ liệu phi lý (QA 19/11/2026)', () =>
     expect(await validate(dto)).toHaveLength(0);
   });
 
-  it('tên quá dài trả lỗi 400 thay vì vỡ cột VARCHAR(255) thành lỗi 500', async () => {
-    expect((await errorsFor({ name: 'A'.repeat(300) })).join()).toContain('không được vượt quá');
+  it('tên quá dài (> 60 ký tự) trả lỗi 400 thay vì vỡ cột VARCHAR thành lỗi 500', async () => {
+    expect((await errorsFor({ name: 'A'.repeat(61) })).join()).toContain('không được vượt quá 60');
+  });
+
+  it.each([
+    'Bé Bông',
+    'Milo',
+    'Cún Con (Quận 1)',
+    'Mèo Mướp - Bé 2',
+    'Mr. Bean',
+    "O'Brien",
+    'Trà Sữa 2025',
+    'A'.repeat(60),
+  ])('chấp nhận tên thú cưng hợp lệ tiếng Việt/số/dấu câu cho phép: %s', async (name) => {
+    expect(await errorsFor({ name })).toHaveLength(0);
+  });
+
+  it.each([
+    '🐶🐱🐰🐾',
+    'Milo 🐶',
+    "Milo' OR '1'='1",
+    '<script>alert(1)</script>',
+    'Milo; DROP TABLE pets',
+    'Milo -- test',
+    'Milo /* comment */',
+    '---',
+    '...()',
+    'Milo=1',
+  ])('chặn tên thú cưng chứa emoji/HTML/SQLi hoặc không có chữ/số: %s (FIX-05)', async (name) => {
+    const errors = await errorsFor({ name });
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.join(' ')).toContain('Tên thú cưng');
+  });
+
+  it('áp dụng validation tên thú cưng đồng bộ trên UpdatePetDto và OwnerPetDto (FIX-05)', async () => {
+    const invalidName = '<script>alert(1)</script>';
+
+    const updateDto = plainToInstance(UpdatePetDto, { name: invalidName });
+    expect((await validate(updateDto)).length).toBeGreaterThan(0);
+
+    const createOwnerDto = plainToInstance(CreateOwnerPetDto, {
+      speciesId: base.speciesId,
+      breedId: base.breedId,
+      gender: base.gender,
+      name: invalidName,
+    });
+    expect((await validate(createOwnerDto)).length).toBeGreaterThan(0);
+
+    const updateOwnerDto = plainToInstance(UpdateOwnerPetDto, { name: '🐶🐱' });
+    expect((await validate(updateOwnerDto)).length).toBeGreaterThan(0);
   });
 
   it.each([-5, 0, 1000])('cân nặng %p kg bị chặn', async (weight) => {

@@ -109,12 +109,14 @@ async function seed() {
       phone: '028 3822 1111',
       description: 'Chi nhánh trung tâm, chuyên khám tổng quát và ngoại khoa.',
       address: '12 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh',
+      imageUrl: '/images/branches/branch-q1.svg',
     },
     {
       branchName: 'Phòng khám thú y Quận 7',
       phone: '028 3822 2222',
       description: 'Chi nhánh khu Nam Sài Gòn, chuyên da liễu và dinh dưỡng thú cưng.',
       address: '456 Nguyễn Thị Thập, Quận 7, TP. Hồ Chí Minh',
+      imageUrl: '/images/branches/branch-q7.svg',
     },
   ]);
 

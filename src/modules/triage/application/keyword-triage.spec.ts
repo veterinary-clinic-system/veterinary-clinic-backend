@@ -1,7 +1,27 @@
-import { PriorityColor } from '@/shared/common/enums/priority-color.enum';
+import { PRIORITY_COLOR_SEVERITY, PriorityColor } from '@/shared/common/enums/priority-color.enum';
 import { keywordTriage } from '@/modules/triage/application/keyword-triage';
 
 describe('keywordTriage', () => {
+  it('xếp thứ tự mức ưu tiên RED (0) > ORANGE (1) > YELLOW (2) > BLUE (3: Nhẹ) > GREEN (4: Định kỳ)', () => {
+    expect(Object.values(PriorityColor)).toEqual([
+      PriorityColor.RED,
+      PriorityColor.ORANGE,
+      PriorityColor.YELLOW,
+      PriorityColor.BLUE,
+      PriorityColor.GREEN,
+    ]);
+    expect(PRIORITY_COLOR_SEVERITY).toEqual({
+      [PriorityColor.RED]: 0,
+      [PriorityColor.ORANGE]: 1,
+      [PriorityColor.YELLOW]: 2,
+      [PriorityColor.BLUE]: 3,
+      [PriorityColor.GREEN]: 4,
+    });
+    expect(PRIORITY_COLOR_SEVERITY[PriorityColor.BLUE]).toBeLessThan(
+      PRIORITY_COLOR_SEVERITY[PriorityColor.GREEN],
+    );
+  });
+
   it.each([
     ['Bé bị co giật và sùi bọt mép', PriorityColor.RED],
     ['Mèo thở gấp, lưỡi tím tái', PriorityColor.RED],
@@ -17,6 +37,8 @@ describe('keywordTriage', () => {
     ['Bé cún nhà em bị nôn mửa và bỏ ăn 2 ngày nay, có nguy hiểm không?', PriorityColor.ORANGE],
     ['Mèo bị ngứa và rụng lông', PriorityColor.YELLOW],
     ['Bé hắt hơi sổ mũi', PriorityColor.YELLOW],
+    ['Chó nhà em bị hôi miệng và có cao răng', PriorityColor.BLUE],
+    ['Bé hay liếm chân nhiều hôm nay', PriorityColor.BLUE],
     ['Bé vẫn ăn uống bình thường, muốn kiểm tra định kỳ', PriorityColor.GREEN],
   ])('%s → %s', (text, color) => {
     expect(keywordTriage(text).priorityColor).toBe(color);

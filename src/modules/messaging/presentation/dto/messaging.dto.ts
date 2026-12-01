@@ -1,6 +1,8 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsDateString,
   IsInt,
   IsOptional,
@@ -39,6 +41,21 @@ export class SendMessageDto {
   @IsUrl({ protocols: ['http', 'https'], require_protocol: true, require_tld: false })
   @MaxLength(1000)
   imageUrl?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    maxItems: 10,
+    description: 'Danh sách URL ảnh đã tải lên (tối đa 10 ảnh/tin nhắn)',
+  })
+  @IsOptional()
+  @IsArray({ message: 'Danh sách hình ảnh phải là một mảng' })
+  @ArrayMaxSize(10, { message: 'Mỗi tin nhắn chỉ được gửi tối đa 10 hình ảnh' })
+  @IsUrl(
+    { protocols: ['http', 'https'], require_protocol: true, require_tld: false },
+    { each: true, message: 'Mỗi đường dẫn hình ảnh phải là URL hợp lệ' },
+  )
+  @MaxLength(1000, { each: true, message: 'Đường dẫn hình ảnh không được vượt quá 1000 ký tự' })
+  imageUrls?: string[];
 }
 
 export class ListMessagesQueryDto {

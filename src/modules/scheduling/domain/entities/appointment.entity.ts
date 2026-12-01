@@ -12,6 +12,7 @@ import { PreScreeningResult } from '@/modules/triage/domain/entities/pre-screeni
 import { Examination } from '@/modules/clinical/domain/entities/examination.entity';
 import { MedicalRecord } from '@/modules/clinical/domain/entities/medical-record.entity';
 import { Invoice } from '@/modules/billing/domain/entities/invoice.entity';
+import type { AppointmentPaymentSummary } from '@/modules/scheduling/domain/appointment-payment-summary';
 
 @Entity({ name: 'appointments' })
 @Index(['doctor', 'startAt'])
@@ -123,4 +124,7 @@ export class Appointment extends BaseEntity {
 
   @OneToOne(() => Invoice, (invoice) => invoice.appointment)
   invoice?: Invoice;
+
+  /** Trường tổng hợp bổ sung (additive, không lưu cột DB) gắn bởi AppointmentsService (FIX-11). */
+  paymentSummary?: AppointmentPaymentSummary | null;
 }

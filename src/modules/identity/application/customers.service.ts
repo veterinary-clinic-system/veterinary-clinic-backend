@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, Repository } from 'typeorm';
+import { Brackets, In, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { User } from '@/modules/identity/domain/entities/user.entity';
 import { Pet } from '@/modules/pets/domain/entities/pet.entity';
@@ -103,6 +103,36 @@ export interface CustomerMedicalHistoryDiagnosis {
   severity: DiagnosisSeverity;
   isPrimary: boolean;
   diseaseName: string | null;
+}
+
+export interface CustomerLookupSummary {
+  id: string;
+  customerCode: string | null;
+  fullName: string;
+  phone: string;
+  email: string | null;
+  address: string | null;
+  isActive: boolean;
+}
+
+export interface CustomerLookupResult {
+  found: boolean;
+  customer: CustomerLookupSummary | null;
+  pets: Pet[];
+}
+
+export function normalizeLookupPhone(rawPhone: string): string {
+  const compact = rawPhone.trim().replace(/[\s.-]/g, '');
+  if (!compact) {
+    return '';
+  }
+  if (compact.startsWith('+84')) {
+    return `0${compact.slice(3)}`;
+  }
+  if (/^84\d{9,10}$/.test(compact)) {
+    return `0${compact.slice(2)}`;
+  }
+  return compact;
 }
 
 export interface CustomerTransactionRow {
@@ -245,6 +275,45 @@ export class CustomersService {
       query.page,
       query.limit,
     );
+  }
+
+  async lookupByPhone(rawPhone?: string): Promise<CustomerLookupResult> {
+    const normalized = normalizeLookupPhone(rawPhone ?? '');
+    if (!normalized) {
+      return { found: false, customer: null, pets: [] };
+    }
+
+    const candidates = normalized.startsWith('0')
+      ? [normalized, `+84${normalized.slice(1)}`]
+      : [normalized];
+
+    const customer = await this.usersRepository.findOne({
+      where: { phone: In(candidates), role: Role.PET_OWNER },
+    });
+
+    if (!customer) {
+      return { found: false, customer: null, pets: [] };
+    }
+
+    const pets = await this.petsRepository.find({
+      where: { ownerId: customer.id },
+      relations: ['breed', 'breed.species'],
+      order: { createdAt: 'DESC' },
+    });
+
+    return {
+      found: true,
+      customer: {
+        id: customer.id,
+        customerCode: customer.customerCode ?? null,
+        fullName: customer.fullName,
+        phone: customer.phone,
+        email: customer.email ?? null,
+        address: customer.address ?? null,
+        isActive: customer.active,
+      },
+      pets,
+    };
   }
 
   async findOne(id: string): Promise<CustomerDetail> {

@@ -55,6 +55,9 @@ export class FileUploadPermissionGuard implements CanActivate {
       case FileCategory.CATALOG_IMAGE:
         return this.assertHasAnyPermission(user.role, [Permission.CATALOG_MANAGE]);
 
+      case FileCategory.BRANCH_IMAGE:
+        return this.assertHasAnyPermission(user.role, [Permission.BRANCH_MANAGE]);
+
       case FileCategory.EXAM_ATTACHMENT:
         return this.assertHasAnyPermission(user.role, [
           Permission.MEDICAL_RECORD_CREATE,

@@ -27,6 +27,12 @@ export class CustomersController {
     return this.customersService.findAll(query);
   }
 
+  @RequirePermissions(Permission.CUSTOMER_VIEW, Permission.PET_VIEW)
+  @Get('lookup')
+  lookupByPhone(@Query('phone') phone: string) {
+    return this.customersService.lookupByPhone(phone);
+  }
+
   @RequirePermissions(Permission.CUSTOMER_VIEW)
   @Get(':id')
   findOne(@Param('id', ParseUUIDPipe) id: string) {

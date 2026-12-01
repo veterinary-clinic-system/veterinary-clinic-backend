@@ -24,7 +24,7 @@ export interface DiagnosisDisease {
 export interface DiagnosisDetailedResponse {
   diseases: DiagnosisDisease[];
   triage_result: {
-    color_code: 'RED' | 'ORANGE' | 'YELLOW' | 'GREEN' | 'BLUE';
+    color_code: 'RED' | 'ORANGE' | 'YELLOW' | 'BLUE' | 'GREEN';
     reasoning: string;
   };
   compiled: {
