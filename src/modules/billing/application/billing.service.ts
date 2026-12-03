@@ -23,6 +23,7 @@ import {
 } from '@/shared/common/enums/inventory-transaction-type.enum';
 import { ItemType } from '@/shared/common/enums/item-type.enum';
 import { PaymentMethod } from '@/shared/common/enums/payment-method.enum';
+import { PrescriptionStatus } from '@/shared/common/enums/prescription-status.enum';
 import { PaginatedResultDto } from '@/shared/common/dto/paginated-result.dto';
 import { PayInvoiceDto } from '@/modules/billing/presentation/dto/pay-invoice.dto';
 import { QueryInvoicesDto } from '@/modules/billing/presentation/dto/query-invoices.dto';
@@ -33,6 +34,7 @@ import {
 } from '@/modules/billing/application/ports/payment.port';
 import { PaymentPendingException } from '@/modules/billing/application/payment-pending.exception';
 import { PaymentsService } from '@/modules/billing/application/payments.service';
+import { hydrateInvoiceBatchAllocations } from '@/modules/billing/application/invoice-batch-allocations.util';
 
 const INVOICE_DETAIL_RELATIONS = ['items', 'items.item', 'appointment', 'customer', 'branch'];
 
@@ -59,7 +61,7 @@ export class BillingService {
   ) {}
 
   async generateForAppointment(appointmentId: string): Promise<Invoice> {
-    return this.dataSource.transaction(async (manager) => {
+    const invoice = await this.dataSource.transaction(async (manager) => {
       await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [appointmentId]);
 
       const existing = await manager.findOne(Invoice, {
@@ -111,16 +113,28 @@ export class BillingService {
       });
 
       if (medicalRecord) {
+        const mergedMedications = new Map<string, InvoiceLineInput>();
         for (const prescription of medicalRecord.prescriptions ?? []) {
+          if (prescription.status === PrescriptionStatus.CANCELLED) {
+            continue;
+          }
           for (const prescriptionItem of prescription.items ?? []) {
-            lines.push({
-              itemId: prescriptionItem.medication.item.id,
-              price: prescriptionItem.medication.item.unitPrice,
-
-              quantity: prescriptionItem.quantity,
-            });
+            const itemId = prescriptionItem.medication.item.id;
+            const price = prescriptionItem.medication.item.unitPrice;
+            const key = `${itemId}:${price}`;
+            const current = mergedMedications.get(key);
+            if (current) {
+              current.quantity += prescriptionItem.quantity;
+            } else {
+              mergedMedications.set(key, {
+                itemId,
+                price,
+                quantity: prescriptionItem.quantity,
+              });
+            }
           }
         }
+        lines.push(...mergedMedications.values());
 
         for (const labTestOrder of medicalRecord.labTestOrders ?? []) {
           const matchedItem = await this.itemsRepository.findOne({
@@ -139,7 +153,7 @@ export class BillingService {
 
       const subtotal = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
 
-      const invoice = manager.create(Invoice, {
+      const created = manager.create(Invoice, {
         source: InvoiceSource.CLINIC,
         appointmentId,
         customerId: appointment.pet.ownerId,
@@ -154,13 +168,15 @@ export class BillingService {
 
         items: lines.map((line) => manager.create(InvoiceItem, line)),
       });
-      const saved = await manager.save(invoice);
+      const saved = await manager.save(created);
 
       return manager.findOne(Invoice, {
         where: { id: saved.id },
         relations: INVOICE_DETAIL_RELATIONS,
       }) as Promise<Invoice>;
     });
+
+    return this.hydrateInvoiceBatchAllocations(invoice);
   }
 
   async findOne(id: string): Promise<Invoice> {
@@ -171,14 +187,19 @@ export class BillingService {
     if (!invoice) {
       throw new NotFoundException('Không tìm thấy hóa đơn');
     }
-    return invoice;
+    return this.hydrateInvoiceBatchAllocations(invoice);
   }
 
   async findByAppointment(appointmentId: string): Promise<Invoice | null> {
-    return this.invoicesRepository.findOne({
+    const invoice = await this.invoicesRepository.findOne({
       where: { appointmentId },
       relations: INVOICE_DETAIL_RELATIONS,
     });
+    return invoice ? this.hydrateInvoiceBatchAllocations(invoice) : null;
+  }
+
+  async hydrateInvoiceBatchAllocations(invoice: Invoice): Promise<Invoice> {
+    return hydrateInvoiceBatchAllocations(this.dataSource, invoice);
   }
 
   async findAll(query: QueryInvoicesDto): Promise<PaginatedResultDto<Invoice>> {
@@ -390,7 +411,7 @@ export class BillingService {
       const balance = await this.paymentsService.balanceOf(id, manager);
       if (balance.paidAmount > 0 || balance.hasRefund) {
         throw new ConflictException(
-          `BR-14: hoá đơn ${invoice.invoiceCode} đã thu ${balance.paidAmount} - không huỷ được, ` +
+          `Hóa đơn ${invoice.invoiceCode} đã thu ${balance.paidAmount} - không hủy được, ` +
             'hãy dùng nghiệp vụ hoàn tiền.',
         );
       }
@@ -414,8 +435,8 @@ export class BillingService {
   private assertEditable(invoice: Invoice): void {
     if (LOCKED_INVOICE_STATUSES.has(invoice.status)) {
       throw new ConflictException(
-        `BR-14: hoá đơn ${invoice.invoiceCode} đang ở trạng thái ${invoice.status}, ` +
-          'không sửa trực tiếp được. Hãy dùng nghiệp vụ hoàn tiền hoặc huỷ hoá đơn.',
+        `Hóa đơn ${invoice.invoiceCode} đang ở trạng thái ${invoice.status}, ` +
+          'không sửa trực tiếp được. Hãy dùng nghiệp vụ hoàn tiền hoặc hủy hóa đơn.',
       );
     }
   }

@@ -2,10 +2,12 @@ import { InventoryTransactionType } from '@/shared/common/enums/inventory-transa
 import {
   AllocatableBatch,
   InsufficientStockError,
+  allocateExpired,
   allocateFefo,
   availableQuantity,
   isValidSign,
   planLedgerLines,
+  todayInVietnam,
 } from './inventory-allocation.util';
 
 describe('inventory-allocation.util', () => {
@@ -192,6 +194,28 @@ describe('inventory-allocation.util', () => {
       expect(isValidSign(InventoryTransactionType.ADJUSTMENT, 0)).toBe(false);
       expect(isValidSign(InventoryTransactionType.RETURN, 5)).toBe(true);
       expect(isValidSign(InventoryTransactionType.RETURN, -5)).toBe(true);
+    });
+  });
+
+  describe('todayInVietnam & allocateExpired (R2-13)', () => {
+    it('chuyen moc 18:30Z sang ngay hom sau theo Asia/Ho_Chi_Minh (UTC+7)', () => {
+      expect(todayInVietnam(new Date('2026-12-03T18:30:00Z'))).toBe('2026-12-04');
+      expect(todayInVietnam(new Date('2026-12-03T16:59:59Z'))).toBe('2026-12-03');
+    });
+
+    it('allocateExpired chi lay tu lo da het han (expiryDate < today) theo thu tu het han som nhat', () => {
+      const batches = [
+        batch({ id: 'exp-new', expiryDate: '2026-08-04', quantity: 5 }),
+        batch({ id: 'exp-old', expiryDate: '2026-07-01', quantity: 4 }),
+        batch({ id: 'today-ok', expiryDate: TODAY, quantity: 20 }),
+        batch({ id: 'future-ok', expiryDate: '2027-01-01', quantity: 20 }),
+      ];
+
+      expect(allocateExpired(batches, 7, TODAY)).toEqual([
+        { batchId: 'exp-old', batchNo: 'LO-exp-old', quantity: 4 },
+        { batchId: 'exp-new', batchNo: 'LO-exp-new', quantity: 3 },
+      ]);
+      expect(() => allocateExpired(batches, 10, TODAY)).toThrow(InsufficientStockError);
     });
   });
 });

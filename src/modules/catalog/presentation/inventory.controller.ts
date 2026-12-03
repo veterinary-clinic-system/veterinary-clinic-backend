@@ -73,6 +73,7 @@ export class InventoryController {
       branchId: dto.branchId,
       quantity: dto.quantity,
       type: dto.type,
+      batchId: dto.batchId ?? null,
       performedByUserId: actor.userId,
       note: dto.note,
     });

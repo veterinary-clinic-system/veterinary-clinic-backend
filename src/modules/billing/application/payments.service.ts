@@ -57,10 +57,10 @@ export class PaymentsService {
       const invoice = await this.loadInvoice(em, params.invoiceId);
 
       if (invoice.status === InvoiceStatus.CANCELLED) {
-        throw new ConflictException('Hoá đơn đã bị huỷ, không ghi nhận thanh toán được');
+        throw new ConflictException('Hóa đơn đã bị hủy, không ghi nhận thanh toán được');
       }
       if (invoice.status === InvoiceStatus.REFUNDED) {
-        throw new ConflictException('Hoá đơn đã hoàn tiền, không ghi nhận thanh toán được');
+        throw new ConflictException('Hóa đơn đã hoàn tiền, không ghi nhận thanh toán được');
       }
 
       const status = params.status ?? PaymentStatus.SUCCESS;
@@ -70,7 +70,7 @@ export class PaymentsService {
         const remaining = invoice.totalAmount - paidAmount;
         if (params.amount > remaining) {
           throw new ConflictException(
-            `Trả dư: hoá đơn ${invoice.invoiceCode} còn phải thu ${remaining}, đang trả ${params.amount}`,
+            `Trả dư: hóa đơn ${invoice.invoiceCode} còn phải thu ${remaining}, đang trả ${params.amount}`,
           );
         }
       }
@@ -137,7 +137,7 @@ export class PaymentsService {
       const paidAmount = await this.paidAmountOf(em, invoice.id);
       if (paidAmount <= 0) {
         throw new ConflictException(
-          `Hoá đơn ${invoice.invoiceCode} chưa thu được đồng nào, không có gì để hoàn`,
+          `Hóa đơn ${invoice.invoiceCode} chưa thu được đồng nào, không có gì để hoàn`,
         );
       }
       if (params.amount > paidAmount) {
@@ -146,16 +146,14 @@ export class PaymentsService {
         );
       }
 
-      if (status === PaymentStatus.SUCCESS) {
-        await em.update(
-          Payment,
-          { invoiceId: invoice.id, status: PaymentStatus.PENDING },
-          {
-            status: PaymentStatus.FAILED,
-            note: 'Đã hủy giao dịch QR chờ do có thanh toán khác cho hóa đơn',
-          },
-        );
-      }
+      await em.update(
+        Payment,
+        { invoiceId: invoice.id, status: PaymentStatus.PENDING },
+        {
+          status: PaymentStatus.FAILED,
+          note: 'Đã hủy giao dịch QR chờ do hóa đơn được hoàn tiền',
+        },
+      );
 
       const payment = await em.save(
         em.create(Payment, {

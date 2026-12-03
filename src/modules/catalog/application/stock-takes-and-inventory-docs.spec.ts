@@ -12,6 +12,7 @@ import { StockTakesService } from './stock-takes.service';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { GoodsReceiptsService } from './goods-receipts.service';
 import { StockTakeStatus } from '@/shared/common/enums/stock-take-status.enum';
+import { ItemType } from '@/shared/common/enums/item-type.enum';
 import { InventoryReferenceType } from '@/shared/common/enums/inventory-transaction-type.enum';
 
 describe('Inventory documents code generation, stock-take confirm & soft-deleted items (FIX-17 & FIX-18)', () => {
@@ -69,8 +70,14 @@ describe('Inventory documents code generation, stock-take confirm & soft-deleted
   describe('StockTakesService', () => {
     it('throws 400 with Vietnamese guidance when branch has 0 inventory_items', async () => {
       const branchesRepository = { findOne: jest.fn().mockResolvedValue({ id: 'branch-1' }) };
+      const invQb = {
+        innerJoin: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([]),
+      };
       const em = {
-        find: jest.fn().mockResolvedValue([]),
+        createQueryBuilder: jest.fn().mockReturnValue(invQb),
         create: jest.fn(),
         save: jest.fn(),
       };
@@ -90,7 +97,63 @@ describe('Inventory documents code generation, stock-take confirm & soft-deleted
           'Chi nhánh chưa có mặt hàng tồn kho nào để kiểm kê. Vui lòng tạo phiếu nhập hàng hoặc cập nhật tồn kho trước khi tạo phiếu kiểm kê.',
         ),
       );
+      expect(invQb.innerJoin).toHaveBeenCalledWith('inv.item', 'item');
+      expect(invQb.andWhere).toHaveBeenCalledWith('inv.active = true');
+      expect(invQb.andWhere).toHaveBeenCalledWith('item.itemType NOT IN (:...excludedTypes)', {
+        excludedTypes: [ItemType.SERVICE, ItemType.LAB_TEST],
+      });
       expect(em.save).not.toHaveBeenCalled();
+    });
+
+    it('excludes SERVICE and LAB_TEST items when creating a branch-wide stock take and rejects explicit service ids', async () => {
+      const branchesRepository = { findOne: jest.fn().mockResolvedValue({ id: 'branch-1' }) };
+      const invQb = {
+        innerJoin: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getMany: jest
+          .fn()
+          .mockResolvedValue([{ id: 'inv-med-1', itemId: 'item-med-1', inventoryQuantity: 12 }]),
+      };
+      const em = {
+        createQueryBuilder: jest.fn().mockReturnValue(invQb),
+        create: jest.fn((_entity: unknown, payload: unknown) => payload),
+        save: jest.fn(async (payload: unknown) =>
+          Array.isArray(payload) ? payload : { id: 'st-new', ...(payload as object) },
+        ),
+      };
+      const dataSource = {
+        transaction: jest.fn((cb: (manager: typeof em) => Promise<unknown>) => cb(em)),
+      };
+      const detailQb = makeQueryBuilderMock({ id: 'st-new', items: [] });
+      const service = new StockTakesService(
+        { createQueryBuilder: jest.fn().mockReturnValue(detailQb) } as never,
+        {} as never,
+        branchesRepository as never,
+        {} as never,
+        dataSource as never,
+      );
+
+      await service.create({ branchId: 'branch-1' }, 'user-1');
+
+      expect(invQb.andWhere).toHaveBeenCalledWith('item.itemType NOT IN (:...excludedTypes)', {
+        excludedTypes: [ItemType.SERVICE, ItemType.LAB_TEST],
+      });
+      expect(em.save).toHaveBeenCalledWith([
+        expect.objectContaining({
+          stockTakeId: 'st-new',
+          inventoryItemId: 'inv-med-1',
+          itemId: 'item-med-1',
+          systemQuantity: 12,
+        }),
+      ]);
+
+      await expect(
+        service.create(
+          { branchId: 'branch-1', inventoryItemIds: ['inv-med-1', 'inv-svc-1'] },
+          'user-1',
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('saves inline counts, adjusts inventory, and confirms in one transaction', async () => {

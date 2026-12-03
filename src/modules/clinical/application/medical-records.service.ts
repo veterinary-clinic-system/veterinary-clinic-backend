@@ -408,7 +408,7 @@ export class MedicalRecordsService {
       return;
     }
     throw new ForbiddenException(
-      'Chỉ quản trị viên hoặc chính bác sĩ đã lập hồ sơ mới được sửa hồ sơ đã hoàn tất (FR-08).',
+      'Chỉ quản trị viên hoặc chính bác sĩ đã lập hồ sơ mới được sửa hồ sơ đã hoàn tất.',
     );
   }
 
@@ -424,7 +424,7 @@ export class MedicalRecordsService {
       return appointment.doctorId;
     }
     throw new ForbiddenException(
-      'Tài khoản hiện tại không phải hồ sơ bác sĩ và lịch hẹn cũng chưa có bác sĩ phụ trách (BR-07).',
+      'Tài khoản hiện tại không phải hồ sơ bác sĩ và lịch hẹn cũng chưa có bác sĩ phụ trách.',
     );
   }
 

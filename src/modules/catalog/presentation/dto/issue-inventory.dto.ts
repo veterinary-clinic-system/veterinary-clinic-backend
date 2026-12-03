@@ -24,6 +24,10 @@ export class IssueInventoryDto {
   @IsIn(MANUAL_ISSUE_TYPES as unknown as string[])
   type: (typeof MANUAL_ISSUE_TYPES)[number];
 
+  @IsOptional()
+  @IsUUID()
+  batchId?: string;
+
   @IsString()
   @MaxLength(500)
   note: string;

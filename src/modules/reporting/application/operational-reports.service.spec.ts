@@ -37,10 +37,16 @@ describe('OperationalReportsService', () => {
     expect(query).not.toHaveBeenCalled();
   });
 
-  it('normalizes numeric revenue summary values', async () => {
+  it('normalizes numeric revenue summary values including refundedInvoiceCount', async () => {
     query
       .mockResolvedValueOnce([
-        { totalRevenue: '120000', totalPaid: '150000', totalRefunded: '30000', invoiceCount: '4' },
+        {
+          totalRevenue: '120000',
+          totalPaid: '150000',
+          totalRefunded: '30000',
+          invoiceCount: '4',
+          refundedInvoiceCount: '1',
+        },
       ])
       .mockResolvedValueOnce([{ totalUnpaid: '45000', unpaidInvoiceCount: '2' }]);
 
@@ -53,6 +59,45 @@ describe('OperationalReportsService', () => {
       totalUnpaid: 45000,
       invoiceCount: 4,
       unpaidInvoiceCount: 2,
+      refundedInvoiceCount: 1,
     });
+
+    const [revenueSql] = query.mock.calls[0] as [string];
+    expect(revenueSql.replace(/\s+/g, ' ')).toContain(
+      `COUNT(DISTINCT p."invoice_id") FILTER ( WHERE p."status" = 'REFUNDED')`,
+    );
+  });
+
+  it('uses camelCase "itemType" NOT IN (SERVICE, LAB_TEST) and Vietnam timezone in getInventoryReport', async () => {
+    query
+      .mockResolvedValueOnce([
+        {
+          totalProducts: '4',
+          totalMedicines: '5',
+          totalVaccines: '1',
+          lowStock: '2',
+          outOfStock: '1',
+        },
+      ])
+      .mockResolvedValueOnce([{ expiringSoon: '3', expired: '1' }]);
+
+    const report = await service.getInventoryReport(undefined);
+    expect(report).toMatchObject({
+      totalProducts: 4,
+      totalMedicines: 5,
+      totalVaccines: 1,
+      lowStock: 2,
+      outOfStock: 1,
+      expiringSoon: 3,
+      expired: 1,
+    });
+
+    for (const call of query.mock.calls) {
+      const [sql] = call as [string];
+      expect(sql).not.toContain('"item_type"');
+      expect(sql).toContain(`"itemType" NOT IN ('SERVICE', 'LAB_TEST')`);
+      expect(sql).toContain(`(NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date`);
+      expect(sql).toContain('inv."active" = true');
+    }
   });
 });

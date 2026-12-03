@@ -4,6 +4,13 @@ import { moneyTransformer } from '@/shared/database/transformers/money.transform
 import { Invoice } from './invoice.entity';
 import { Item } from '@/modules/catalog/domain/entities/item.entity';
 
+export interface InvoiceItemBatchAllocation {
+  batchId: string;
+  batchNo: string;
+  expiryDate: string | null;
+  quantity: number;
+}
+
 @Entity({ name: 'invoice_items' })
 export class InvoiceItem extends BaseEntity {
   @ManyToOne(() => Invoice, (invoice) => invoice.items, { onDelete: 'CASCADE' })
@@ -25,4 +32,6 @@ export class InvoiceItem extends BaseEntity {
 
   @Column({ name: 'quantity', type: 'integer', default: 1 })
   quantity: number;
+
+  batchAllocations?: InvoiceItemBatchAllocation[];
 }

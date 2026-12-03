@@ -4,7 +4,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { OutboxService, StaffNotificationsService } from '@/modules/notification/application';
 import { StaffNotificationType } from '@/shared/common/enums/staff-notification.enum';
-import { toDateOnly } from '@/modules/catalog/domain/inventory-allocation.util';
+import { todayInVietnam } from '@/modules/catalog/domain/inventory-allocation.util';
 
 const DEFAULT_EXPIRING_SOON_DAYS = 30;
 
@@ -89,7 +89,7 @@ export class InventoryAlertsService {
   @Cron(CronExpression.EVERY_DAY_AT_7AM)
   async publishDailyAlerts(): Promise<number> {
     const alerts = await this.collect();
-    const today = toDateOnly(new Date());
+    const today = todayInVietnam();
 
     const events: { kind: InventoryAlertKind; row: InventoryAlertRow }[] = [
       ...alerts.outOfStock.map((row) => ({ kind: 'OUT_OF_STOCK' as const, row })),
@@ -137,7 +137,7 @@ export class InventoryAlertsService {
                  CASE
                    WHEN batch."deleted_at" IS NULL
                     AND batch."quantity" > 0
-                    AND (batch."expiry_date" IS NULL OR batch."expiry_date" > CURRENT_DATE)
+                    AND (batch."expiry_date" IS NULL OR batch."expiry_date" >= (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)
                    THEN batch."quantity"
                    ELSE 0
                  END
@@ -168,7 +168,7 @@ export class InventoryAlertsService {
              ON vaccine."item_id" = item."id" AND vaccine."deleted_at" IS NULL
       WHERE inv."deleted_at" IS NULL
         AND inv."active" = true
-        AND item."item_type" != 'SERVICE'
+        AND item."itemType" NOT IN ('SERVICE', 'LAB_TEST')
         AND ($1::uuid IS NULL OR inv."branch_id" = $1::uuid)
         AND avail."availableQuantity" <= COALESCE(product."minimum_stock",
                                                   medication."minimum_stock",
@@ -193,15 +193,20 @@ export class InventoryAlertsService {
              batch."id"                                      AS "batchId",
              batch."batch_no"                                AS "batchNo",
              to_char(batch."expiry_date", 'YYYY-MM-DD')      AS "expiryDate",
-             (batch."expiry_date" - CURRENT_DATE)            AS "daysUntilExpiry"
+             (batch."expiry_date" - (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)
+                                                             AS "daysUntilExpiry"
       FROM "inventory_batches" batch
-      JOIN "inventory_items" inv ON inv."id" = batch."inventory_item_id" AND inv."deleted_at" IS NULL
+      JOIN "inventory_items" inv
+        ON inv."id" = batch."inventory_item_id"
+       AND inv."deleted_at" IS NULL
+       AND inv."active" = true
       JOIN "items" item ON item."id" = inv."item_id" AND item."deleted_at" IS NULL
       JOIN "branches" branch ON branch."id" = inv."branch_id"
       WHERE batch."deleted_at" IS NULL
         AND batch."quantity" > 0
         AND batch."expiry_date" IS NOT NULL
-        AND batch."expiry_date" <= CURRENT_DATE + ($2::int * INTERVAL '1 day')
+        AND item."itemType" NOT IN ('SERVICE', 'LAB_TEST')
+        AND batch."expiry_date" <= ((NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + $2::int)
         AND ($1::uuid IS NULL OR inv."branch_id" = $1::uuid)
       ORDER BY batch."expiry_date" ASC
       `,

@@ -8,7 +8,7 @@ import {
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, LessThan, Repository } from 'typeorm';
-import { PaymentsService } from '@/modules/billing/application';
+import { PaymentsService, hydrateInvoiceBatchAllocations } from '@/modules/billing/application';
 import { InvoiceItem } from '@/modules/billing/domain/entities/invoice-item.entity';
 import { Invoice } from '@/modules/billing/domain/entities/invoice.entity';
 import { InventoryService } from '@/modules/catalog/application';
@@ -151,7 +151,8 @@ export class PosService {
              COALESCE(product."unit", medication."unit") AS "unit",
              COALESCE(
                SUM(batch."quantity") FILTER (
-                 WHERE batch."expiry_date" IS NULL OR batch."expiry_date" >= CURRENT_DATE
+                 WHERE batch."quantity" > 0
+                   AND (batch."expiry_date" IS NULL OR batch."expiry_date" >= (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)
                ), 0
              )::int                          AS "availableQuantity"
       FROM "items" item
@@ -160,7 +161,10 @@ export class PosService {
       LEFT JOIN "medications" medication
              ON medication."item_id" = item."id" AND medication."deleted_at" IS NULL
       LEFT JOIN "inventory_items" inv
-             ON inv."item_id" = item."id" AND inv."branch_id" = $1 AND inv."deleted_at" IS NULL
+             ON inv."item_id" = item."id"
+            AND inv."branch_id" = $1
+            AND inv."deleted_at" IS NULL
+            AND inv."active" = true
       LEFT JOIN "inventory_batches" batch
              ON batch."inventory_item_id" = inv."id" AND batch."deleted_at" IS NULL
       WHERE item."deleted_at" IS NULL
@@ -423,6 +427,7 @@ export class PosService {
         relations: ['items', 'items.item', 'customer', 'branch'],
       }),
     ]);
+    await hydrateInvoiceBatchAllocations(this.dataSource.manager, invoice);
     return { cart, invoice };
   }
 

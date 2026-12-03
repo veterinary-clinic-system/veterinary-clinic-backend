@@ -46,6 +46,7 @@ export interface CustomerListRow {
 export interface CustomerDetail extends CustomerListRow {
   appointmentCount: number;
   completedAppointmentCount: number;
+  medicalRecordCount: number;
 
   invoiceCount: number;
 
@@ -341,12 +342,20 @@ export class CustomersService {
       .where('pet.ownerId = :ownerId', { ownerId: id })
       .getRawOne<{ appointment_count: string; completed_count: string }>();
 
+    const medicalRecordCount = await this.medicalRecordsRepository
+      .createQueryBuilder('medicalRecord')
+      .innerJoin('medicalRecord.appointment', 'appointment')
+      .innerJoin('medicalRecord.pet', 'pet')
+      .where('pet.ownerId = :ownerId', { ownerId: id })
+      .getCount();
+
     const money = await this.moneyStatsOf(id);
 
     return {
       ...this.toListRow(row),
       appointmentCount: Number(stats?.appointment_count ?? 0),
       completedAppointmentCount: Number(stats?.completed_count ?? 0),
+      medicalRecordCount,
       ...money,
     };
   }

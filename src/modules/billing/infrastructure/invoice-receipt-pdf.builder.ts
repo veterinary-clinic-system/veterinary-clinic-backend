@@ -16,7 +16,8 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
   BANK_TRANSFER: 'Chuyển khoản',
   QR: 'VietQR',
   SEPAY_QR: 'VietQR',
-  CARD: 'Thẻ',
+  CREDIT_CARD: 'Thẻ tín dụng',
+  E_WALLET: 'Ví điện tử',
 };
 
 const formatPaidAtVN = (value: Date | string) =>
@@ -30,6 +31,15 @@ const formatPaidAtVN = (value: Date | string) =>
     year: 'numeric',
     hour12: false,
   }).format(new Date(value));
+
+const formatDateOnlyVN = (value?: string | null): string => {
+  const normalized = normalizePdfInlineText(value);
+  if (!normalized) {
+    return '-';
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(normalized);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : normalized;
+};
 
 export function renderInvoiceReceiptPdf(
   doc: InstanceType<typeof PDFDocument>,
@@ -85,7 +95,26 @@ export function renderInvoiceReceiptPdf(
       align: 'right',
     });
     doc.y = Math.max(afterNameY, doc.y);
+
+    if (item.batchAllocations?.length) {
+      doc.font(PDF_FONT_REGULAR).fontSize(8.5).fillColor('#475569');
+      for (const allocation of item.batchAllocations) {
+        const batchLabel = normalizePdfInlineText(allocation.batchNo, '-');
+        const expiryPart = allocation.expiryDate
+          ? ` — HSD: ${formatDateOnlyVN(allocation.expiryDate)}`
+          : '';
+        doc.text(
+          `Lô: ${batchLabel}${expiryPart} (×${allocation.quantity})`,
+          doc.page.margins.left + 12,
+          doc.y,
+          { width: contentWidth - 12 },
+        );
+      }
+      doc.fillColor('black').fontSize(10);
+      doc.x = doc.page.margins.left;
+    }
   }
+  doc.x = doc.page.margins.left;
 
   doc.moveDown();
   doc

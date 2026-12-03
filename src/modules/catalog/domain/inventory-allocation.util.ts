@@ -1,4 +1,7 @@
 import { InventoryTransactionType } from '@/shared/common/enums/inventory-transaction-type.enum';
+import { todayInVietnam } from '@/shared/common/utils/vietnam-date.util';
+
+export { VIETNAM_TIMEZONE, todayInVietnam } from '@/shared/common/utils/vietnam-date.util';
 
 export interface AllocatableBatch {
   id: string;
@@ -25,17 +28,15 @@ export class InsufficientStockError extends Error {
   constructor(
     readonly requested: number,
     readonly available: number,
+    message?: string,
   ) {
-    super(`Không đủ tồn kho: cần ${requested}, khả dụng ${available}`);
+    super(message ?? `Không đủ tồn kho: cần ${requested}, khả dụng ${available}`);
     this.name = 'InsufficientStockError';
   }
 }
 
 export function toDateOnly(value: Date): string {
-  const year = value.getFullYear();
-  const month = `${value.getMonth() + 1}`.padStart(2, '0');
-  const day = `${value.getDate()}`.padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return todayInVietnam(value);
 }
 
 export function isExpired(batch: Pick<AllocatableBatch, 'expiryDate'>, today: string): boolean {
@@ -75,6 +76,36 @@ export function allocateFefo(
   const allocations: BatchAllocation[] = [];
   let remaining = quantity;
   for (const batch of [...usable].sort(compareFefo)) {
+    if (remaining === 0) break;
+    const taken = Math.min(batch.quantity, remaining);
+    allocations.push({ batchId: batch.id, batchNo: batch.batchNo, quantity: taken });
+    remaining -= taken;
+  }
+  return allocations;
+}
+
+export function allocateExpired(
+  batches: readonly AllocatableBatch[],
+  quantity: number,
+  today: string,
+): BatchAllocation[] {
+  if (!Number.isInteger(quantity) || quantity <= 0) {
+    throw new RangeError('Số lượng xuất phải là số nguyên dương');
+  }
+
+  const expired = batches.filter((batch) => isExpired(batch, today) && batch.quantity > 0);
+  const available = expired.reduce((sum, batch) => sum + batch.quantity, 0);
+  if (available < quantity) {
+    throw new InsufficientStockError(
+      quantity,
+      available,
+      `Không đủ tồn kho lô đã hết hạn: cần ${quantity}, hiện có ${available}`,
+    );
+  }
+
+  const allocations: BatchAllocation[] = [];
+  let remaining = quantity;
+  for (const batch of [...expired].sort(compareFefo)) {
     if (remaining === 0) break;
     const taken = Math.min(batch.quantity, remaining);
     allocations.push({ batchId: batch.id, batchNo: batch.batchNo, quantity: taken });

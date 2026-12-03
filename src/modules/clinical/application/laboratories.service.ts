@@ -67,7 +67,15 @@ export class LaboratoriesService {
     if (!order) {
       throw new NotFoundException('Không tìm thấy phiếu chỉ định xét nghiệm');
     }
+    this.assertNonEmptyResults(dto);
     this.assertNoDuplicateParameters(dto.results);
+
+    const normalizedResultText =
+      dto.resultText === undefined
+        ? undefined
+        : this.hasMeaningfulResultText(dto.resultText)
+          ? dto.resultText.trim()
+          : null;
 
     await this.dataSource.transaction(async (em) => {
       await em.delete(LaboratoryResult, { labTestOrderId });
@@ -88,7 +96,7 @@ export class LaboratoriesService {
           resultDate: dto.resultDate ? new Date(dto.resultDate) : (order.resultDate ?? new Date()),
           technicianUserId: actor.userId,
 
-          ...(dto.resultText !== undefined ? { resultText: dto.resultText } : {}),
+          ...(normalizedResultText !== undefined ? { resultText: normalizedResultText } : {}),
         },
       );
     });
@@ -248,6 +256,24 @@ export class LaboratoriesService {
       flagOverridden: dto.flag !== undefined,
       note: dto.note ?? null,
     };
+  }
+
+  private assertNonEmptyResults(dto: SaveLaboratoryResultsDto): void {
+    const hasStructuredResults = Array.isArray(dto.results) && dto.results.length > 0;
+    if (!hasStructuredResults && !this.hasMeaningfulResultText(dto.resultText)) {
+      throw new BadRequestException(
+        'Vui lòng nhập ít nhất một chỉ số xét nghiệm hoặc nhận xét kết quả trước khi hoàn tất',
+      );
+    }
+  }
+
+  private hasMeaningfulResultText(resultText?: string | null): boolean {
+    const trimmed = resultText?.trim() ?? '';
+    if (!trimmed) {
+      return false;
+    }
+    const compact = trimmed.replace(/\s+/g, '');
+    return compact !== '{}' && compact !== '[]';
   }
 
   private assertNoDuplicateParameters(results: readonly LaboratoryResultDto[]): void {

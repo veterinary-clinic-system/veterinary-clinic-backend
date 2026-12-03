@@ -47,6 +47,7 @@ export interface RevenueSummaryReport {
 
   totalUnpaid: number;
   invoiceCount: number;
+  refundedInvoiceCount: number;
   unpaidInvoiceCount: number;
 }
 

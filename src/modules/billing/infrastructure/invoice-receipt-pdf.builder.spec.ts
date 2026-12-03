@@ -40,6 +40,14 @@ function buildVietnameseInvoiceFixture(): { invoice: Invoice; payments: Payment[
         quantity: 2,
         price: 125000,
         item: { itemName: 'Đơn thuốc uống sáng/tối (hộp 10 viên)' },
+        batchAllocations: [
+          {
+            batchId: 'batch-1',
+            batchNo: 'LOT-2026-01',
+            expiryDate: '2027-06-30',
+            quantity: 2,
+          },
+        ],
       },
     ],
   } as unknown as Invoice;
@@ -56,6 +64,18 @@ function buildVietnameseInvoiceFixture(): { invoice: Invoice; payments: Payment[
       status: 'SUCCESS',
       method: 'CASH',
       referenceCode: 'TM-001',
+    },
+    {
+      id: 'pay-3',
+      status: 'SUCCESS',
+      method: 'CREDIT_CARD',
+      referenceCode: 'POS-777',
+    },
+    {
+      id: 'pay-4',
+      status: 'SUCCESS',
+      method: 'E_WALLET',
+      referenceCode: 'MOMO-888',
     },
   ] as unknown as Payment[];
 
@@ -107,12 +127,15 @@ describe('renderInvoiceReceiptPdf (Vietnamese Unicode PDF)', () => {
       'Nội dung hóa đơn',
       'Vệ sinh tai & nhỏ thuốc ×1',
       'Đơn thuốc uống sáng/tối (hộp 10 viên) ×2',
+      'Lô: LOT-2026-01 — HSD: 30/06/2027 (×2)',
       'Tạm tính:',
       'Giảm giá:',
       'TỔNG ĐÃ THANH TOÁN:',
       'Tham chiếu thanh toán:',
       'Chuyển khoản - VCB-20261128-999',
       'Tiền mặt - TM-001',
+      'Thẻ tín dụng - POS-777',
+      'Ví điện tử - MOMO-888',
       'Biên lai được phát hành điện tử bởi VetCare.',
     ];
 

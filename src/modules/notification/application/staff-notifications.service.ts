@@ -28,6 +28,8 @@ export interface StaffNotificationQuery {
 
 @Injectable()
 export class StaffNotificationsService {
+  private static readonly NOTIFY_SAVEPOINT = 'staff_notify_sp';
+
   private readonly logger = new Logger(StaffNotificationsService.name);
 
   constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
@@ -37,34 +39,60 @@ export class StaffNotificationsService {
   }
 
   async notify(manager: EntityManager, params: NotifyStaffParams): Promise<number> {
+    const useSavepoint = Boolean(manager.queryRunner?.isTransactionActive);
+    let savepointCreated = false;
+
     try {
-      const roles = STAFF_NOTIFICATION_RECIPIENTS[params.type];
-      const recipients = await this.resolveRecipients(manager, roles, params.branchId ?? null);
-      if (recipients.length === 0) {
-        return 0;
+      if (useSavepoint) {
+        await manager.query(`SAVEPOINT ${StaffNotificationsService.NOTIFY_SAVEPOINT}`);
+        savepointCreated = true;
       }
 
-      const result = await manager
-        .createQueryBuilder()
-        .insert()
-        .into(StaffNotification)
-        .values(
-          recipients.map((userId) => ({
-            recipientUserId: userId,
-            type: params.type,
-            title: params.title,
-            body: params.body,
-            link: params.link ?? null,
-            branchId: params.branchId ?? null,
+      const roles = STAFF_NOTIFICATION_RECIPIENTS[params.type];
+      const recipients = await this.resolveRecipients(manager, roles, params.branchId ?? null);
+      let inserted = 0;
 
-            dedupeKey: `${params.dedupeKey}:${userId}`,
-          })),
-        )
-        .orIgnore()
-        .execute();
+      if (recipients.length > 0) {
+        const result = await manager
+          .createQueryBuilder()
+          .insert()
+          .into(StaffNotification)
+          .values(
+            recipients.map((userId) => ({
+              recipientUserId: userId,
+              type: params.type,
+              title: params.title,
+              body: params.body,
+              link: params.link ?? null,
+              branchId: params.branchId ?? null,
+              dedupeKey: `${params.dedupeKey}:${userId}`,
+            })),
+          )
+          .orIgnore()
+          .execute();
 
-      return result.identifiers.filter(Boolean).length;
+        inserted = result.identifiers.filter(Boolean).length;
+      }
+
+      if (savepointCreated) {
+        await manager.query(`RELEASE SAVEPOINT ${StaffNotificationsService.NOTIFY_SAVEPOINT}`);
+        savepointCreated = false;
+      }
+
+      return inserted;
     } catch (error) {
+      if (savepointCreated) {
+        try {
+          await manager.query(
+            `ROLLBACK TO SAVEPOINT ${StaffNotificationsService.NOTIFY_SAVEPOINT}`,
+          );
+          await manager.query(`RELEASE SAVEPOINT ${StaffNotificationsService.NOTIFY_SAVEPOINT}`);
+        } catch (rollbackError) {
+          this.logger.error(
+            `Không thể khôi phục savepoint cho thông báo ${params.type} (${params.dedupeKey}): ${(rollbackError as Error).message}`,
+          );
+        }
+      }
       this.logger.error(
         `Không phát được thông báo ${params.type} (${params.dedupeKey}): ${(error as Error).message}`,
       );
@@ -77,21 +105,25 @@ export class StaffNotificationsService {
     roles: string[],
     branchId: string | null,
   ): Promise<string[]> {
-    const rows = await manager
+    if (!roles || roles.length === 0) {
+      return [];
+    }
+
+    const qb = manager
       .createQueryBuilder(User, 'user')
       .select('user.id', 'id')
       .where('user.role IN (:...roles)', { roles })
       .andWhere('user.active = true')
-      .andWhere('user.deleted_at IS NULL')
-      .andWhere(
-        branchId
-          ? '(user.branch_id = :branchId OR user.branch_id IS NULL OR EXISTS (SELECT 1 FROM doctors d WHERE d.user_id = user.id AND d.branch_id = :branchId AND d.active = true AND d.deleted_at IS NULL))'
-          : '1 = 1',
-        {
-          branchId,
-        },
-      )
-      .getRawMany<{ id: string }>();
+      .andWhere('user.deleted_at IS NULL');
+
+    if (branchId) {
+      qb.andWhere(
+        '(CAST(user.branch_id AS text) = :branchId OR user.branch_id IS NULL OR EXISTS (SELECT 1 FROM doctors d WHERE d.user_id = user.id AND CAST(d.branch_id AS text) = :branchId AND d.active = true AND d.deleted_at IS NULL))',
+        { branchId },
+      );
+    }
+
+    const rows = await qb.getRawMany<{ id: string }>();
 
     return rows.map((row) => row.id);
   }

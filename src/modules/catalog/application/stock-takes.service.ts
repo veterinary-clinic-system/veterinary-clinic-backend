@@ -5,15 +5,16 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { InventoryItem } from '@/modules/catalog/domain/entities/inventory-item.entity';
 import { StockTakeItem } from '@/modules/catalog/domain/entities/stock-take-item.entity';
 import { StockTake } from '@/modules/catalog/domain/entities/stock-take.entity';
 import { Branch } from '@/modules/organization/domain/entities/branch.entity';
 import { InventoryReferenceType } from '@/shared/common/enums/inventory-transaction-type.enum';
+import { ItemType } from '@/shared/common/enums/item-type.enum';
 import { StockTakeStatus } from '@/shared/common/enums/stock-take-status.enum';
 import { PaginatedResultDto } from '@/shared/common/dto/paginated-result.dto';
-import { toDateOnly } from '@/modules/catalog/domain/inventory-allocation.util';
+import { todayInVietnam } from '@/modules/catalog/domain/inventory-allocation.util';
 import { InventoryService } from '@/modules/catalog/application/inventory.service';
 import {
   ConfirmStockTakeDto,
@@ -42,25 +43,40 @@ export class StockTakesService {
     }
 
     const stockTakeId = await this.dataSource.transaction(async (em) => {
-      const inventoryItems = await em.find(InventoryItem, {
-        where: dto.inventoryItemIds?.length
-          ? { branchId: dto.branchId, id: In(dto.inventoryItemIds) }
-          : { branchId: dto.branchId },
-      });
+      const uniqueInventoryItemIds = dto.inventoryItemIds?.length
+        ? [...new Set(dto.inventoryItemIds)]
+        : null;
+
+      const qb = em
+        .createQueryBuilder(InventoryItem, 'inv')
+        .innerJoin('inv.item', 'item')
+        .where('inv.branchId = :branchId', { branchId: dto.branchId })
+        .andWhere('inv.active = true')
+        .andWhere('item.itemType NOT IN (:...excludedTypes)', {
+          excludedTypes: [ItemType.SERVICE, ItemType.LAB_TEST],
+        });
+
+      if (uniqueInventoryItemIds) {
+        qb.andWhere('inv.id IN (:...ids)', { ids: uniqueInventoryItemIds });
+      }
+
+      const inventoryItems = await qb.getMany();
+      if (uniqueInventoryItemIds && inventoryItems.length !== uniqueInventoryItemIds.length) {
+        throw new BadRequestException(
+          'Một hoặc nhiều dòng tồn kho không thuộc chi nhánh này hoặc là dịch vụ không thể kiểm kê',
+        );
+      }
       if (inventoryItems.length === 0) {
         throw new BadRequestException(
           'Chi nhánh chưa có mặt hàng tồn kho nào để kiểm kê. Vui lòng tạo phiếu nhập hàng hoặc cập nhật tồn kho trước khi tạo phiếu kiểm kê.',
         );
-      }
-      if (dto.inventoryItemIds?.length && inventoryItems.length !== dto.inventoryItemIds.length) {
-        throw new BadRequestException('Một hoặc nhiều dòng tồn kho không thuộc chi nhánh này');
       }
 
       const stockTake = await em.save(
         em.create(StockTake, {
           branchId: dto.branchId,
           status: StockTakeStatus.DRAFT,
-          takenDate: dto.takenDate ?? toDateOnly(new Date()),
+          takenDate: dto.takenDate ?? todayInVietnam(),
           createdByUserId: createdByUserId ?? null,
           note: dto.note ?? null,
         }),

@@ -69,7 +69,7 @@ export class SepayController {
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @Get('public/tickets/:paymentId')
   getPublicTicket(@Param('paymentId', ParseUUIDPipe) paymentId: string) {
-    return this.sepayService.getTicketStatus(paymentId);
+    return this.sepayService.getPublicTicket(paymentId);
   }
 
   @RequirePermissions(Permission.INVOICE_VIEW)

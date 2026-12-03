@@ -54,7 +54,10 @@ export class ProductsService {
     return this.findOne(productId);
   }
 
-  async findAll(query: QueryProductsDto): Promise<PaginatedResultDto<Product>> {
+  async findAll(
+    query: QueryProductsDto,
+    options?: { includeCostPrice?: boolean },
+  ): Promise<PaginatedResultDto<Product>> {
     const qb = this.productsRepository
       .createQueryBuilder('product')
       .innerJoinAndSelect('product.item', 'item')
@@ -73,7 +76,10 @@ export class ProductsService {
     }
     qb.andWhere('product.active = :active', { active: query.active ?? true });
 
-    const requestedSort = query.sortBy;
+    const requestedSort =
+      options?.includeCostPrice === false && query.sortBy === 'costPrice'
+        ? undefined
+        : query.sortBy;
     const sortColumn = ITEM_SORT_COLUMNS.has(requestedSort ?? '')
       ? `item.${requestedSort}`
       : PRODUCT_SORT_COLUMNS.has(requestedSort ?? '')

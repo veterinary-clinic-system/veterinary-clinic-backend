@@ -90,8 +90,27 @@ describe('PosService.checkout', () => {
     const dataSource = {
       transaction: (work: (em: unknown) => Promise<unknown>) => work(em),
       manager: {
-        findOneOrFail: jest.fn(async () => ({ id: 'invoice-1' })),
+        findOneOrFail: jest.fn(async () => ({
+          id: 'invoice-1',
+          source: InvoiceSource.POS,
+          items: lines.map((line, index) => ({
+            id: `inv-item-${index}`,
+            itemId: line.itemId,
+            quantity: line.quantity,
+            price: line.catalogPrice,
+          })),
+        })),
+        query: jest.fn().mockResolvedValue([
+          {
+            itemId: 'item-a',
+            batchId: 'batch-a1',
+            batchNo: 'LOT-A1',
+            expiryDate: '2027-06-30',
+            quantity: 2,
+          },
+        ]),
       },
+      query: jest.fn().mockResolvedValue([]),
     };
 
     const service = new PosService(
@@ -103,7 +122,16 @@ describe('PosService.checkout', () => {
       dataSource as never,
     );
 
-    return { service, calls, issued, savedInvoices, recordedPayments, inventoryService, em };
+    return {
+      service,
+      calls,
+      issued,
+      savedInvoices,
+      recordedPayments,
+      inventoryService,
+      em,
+      dataSource,
+    };
   }
 
   const twoLines: Line[] = [
@@ -208,5 +236,33 @@ describe('PosService.checkout', () => {
     expect(harness.savedInvoices[0].totalAmount).toBe(800);
     expect(harness.recordedPayments).toHaveLength(0);
     expect(harness.calls).toEqual(['save-invoice', 'issue', 'issue', 'close-cart']);
+  });
+
+  it('gan batchAllocations len tung dong hoa don POS sau checkout (R2-11)', async () => {
+    const harness = buildHarness(twoLines);
+
+    const { invoice } = await harness.service.checkout(CART_ID, {
+      paymentMethod: PaymentMethod.CASH,
+    });
+
+    expect(invoice.items?.[0].batchAllocations).toEqual([
+      {
+        batchId: 'batch-a1',
+        batchNo: 'LOT-A1',
+        expiryDate: '2027-06-30',
+        quantity: 2,
+      },
+    ]);
+    expect(invoice.items?.[1].batchAllocations).toEqual([]);
+  });
+
+  it('searchProducts dung ngay Asia/Ho_Chi_Minh voi >= va inv.active = true (R2-13)', async () => {
+    const harness = buildHarness(twoLines);
+
+    await harness.service.searchProducts({ branchId: BRANCH_ID, search: 'vitamin', limit: 50 });
+
+    const [sql] = harness.dataSource.query.mock.calls[0] as [string];
+    expect(sql).toContain(`batch."expiry_date" >= (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date`);
+    expect(sql).toContain('inv."active" = true');
   });
 });

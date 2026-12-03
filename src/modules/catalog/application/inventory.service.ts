@@ -21,11 +21,13 @@ import {
   AllocatableBatch,
   BatchAllocation,
   InsufficientStockError,
+  allocateExpired,
   allocateFefo,
   availableQuantity,
+  isExpired,
   isValidSign,
   planLedgerLines,
-  toDateOnly,
+  todayInVietnam,
 } from '@/modules/catalog/domain/inventory-allocation.util';
 import { CreateInventoryDto } from '@/modules/catalog/presentation/dto/create-inventory.dto';
 import { UpdateInventoryDto } from '@/modules/catalog/presentation/dto/update-inventory.dto';
@@ -60,6 +62,7 @@ export interface IssueStockParams {
   quantity: number;
 
   type: InventoryTransactionType;
+  batchId?: string | null;
   referenceType?: InventoryReferenceType;
   referenceId?: string | null;
   performedByUserId?: string | null;
@@ -113,14 +116,16 @@ export class InventoryService {
       return 0;
     }
     const batches = await this.loadBatches(em, inventoryItem.id);
-    return availableQuantity(batches, toDateOnly(new Date()));
+    return availableQuantity(batches, todayInVietnam());
   }
 
   async findAll(query: QueryInventoryDto): Promise<PaginatedResultDto<InventoryItem>> {
     const qb = this.inventoryRepository
       .createQueryBuilder('inventory')
       .leftJoinAndSelect('inventory.item', 'item')
-      .andWhere('item.itemType != :serviceType', { serviceType: ItemType.SERVICE });
+      .andWhere('item.itemType NOT IN (:...excludedTypes)', {
+        excludedTypes: [ItemType.SERVICE, ItemType.LAB_TEST],
+      });
 
     if (query.branchId) {
       qb.andWhere('inventory.branchId = :branchId', { branchId: query.branchId });
@@ -293,7 +298,7 @@ export class InventoryService {
     const inventoryItem = await this.ensureInventoryItem(em, params.itemId, params.branchId);
 
     const expiryDate = params.expiryDate ?? null;
-    if (expiryDate && expiryDate <= toDateOnly(new Date())) {
+    if (expiryDate && expiryDate <= todayInVietnam()) {
       throw new BadRequestException('Không thể nhập lô hàng đã hết hạn sử dụng');
     }
     let batch = await em.findOne(InventoryBatch, {
@@ -360,15 +365,49 @@ export class InventoryService {
       throw new ConflictException('Không đủ tồn kho: khả dụng 0');
     }
 
-    const batches = await this.loadBatches(em, inventoryItem.id);
+    const today = todayInVietnam();
     let allocations: BatchAllocation[];
-    try {
-      allocations = allocateFefo(batches, params.quantity, toDateOnly(new Date()));
-    } catch (err) {
-      if (err instanceof InsufficientStockError) {
-        throw new ConflictException(err.message);
+    if (params.batchId) {
+      const batch = await em.findOne(InventoryBatch, {
+        where: { id: params.batchId, inventoryItemId: inventoryItem.id },
+      });
+      if (!batch) {
+        throw new BadRequestException('Lô hàng không thuộc dòng tồn kho này');
       }
-      throw err;
+      if (params.type === InventoryTransactionType.EXPIRED) {
+        if (!isExpired(batch, today)) {
+          throw new BadRequestException(
+            `Lô ${batch.batchNo} chưa hết hạn sử dụng, không thể xuất hủy theo loại EXPIRED`,
+          );
+        }
+      } else if (
+        (params.type === InventoryTransactionType.SALE ||
+          params.type === InventoryTransactionType.DISPENSE) &&
+        isExpired(batch, today)
+      ) {
+        throw new ConflictException(
+          `Lô ${batch.batchNo} đã hết hạn sử dụng, không thể xuất bán hoặc cấp phát`,
+        );
+      }
+      if (batch.quantity < params.quantity) {
+        throw new ConflictException(
+          `Lô ${batch.batchNo} chỉ còn ${batch.quantity}, không đủ để xuất ${params.quantity}`,
+        );
+      }
+      allocations = [{ batchId: batch.id, batchNo: batch.batchNo, quantity: params.quantity }];
+    } else {
+      const batches = await this.loadBatches(em, inventoryItem.id);
+      try {
+        allocations =
+          params.type === InventoryTransactionType.EXPIRED
+            ? allocateExpired(batches, params.quantity, today)
+            : allocateFefo(batches, params.quantity, today);
+      } catch (err) {
+        if (err instanceof InsufficientStockError) {
+          throw new ConflictException(err.message);
+        }
+        throw err;
+      }
     }
 
     const lines = planLedgerLines(
@@ -459,7 +498,7 @@ export class InventoryService {
       return batch;
     }
 
-    const batchNo = `${ADJUSTMENT_BATCH_PREFIX}-${toDateOnly(new Date()).replace(/-/g, '')}`;
+    const batchNo = `${ADJUSTMENT_BATCH_PREFIX}-${todayInVietnam().replace(/-/g, '')}`;
     const existing = await em.findOne(InventoryBatch, {
       where: { inventoryItemId: inventoryItem.id, batchNo },
     });

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   InternalServerErrorException,
   Logger,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { InvoiceStatus } from '@/shared/common/enums/invoice-status.enum';
@@ -306,6 +307,120 @@ describe('SepayService', () => {
 
       expect(service.transferContentFor('HD000001')).toBe('VETAIHD000001');
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('0000000001'));
+    });
+  });
+
+  describe('getPublicTicket (R2-04 / P12)', () => {
+    it('trả về đầy đủ thông tin thanh toán không chứa PII cho phiếu QR đang PENDING', async () => {
+      const { service, paymentsRepository } = createService();
+      paymentsRepository.findOne.mockResolvedValue({
+        id: 'pay-public-1',
+        status: PaymentStatus.PENDING,
+        method: PaymentMethod.QR,
+        amount: 250_000,
+        paidAt: null,
+        referenceCode: 'VETAIHD000009',
+        invoice: {
+          id: 'inv-secret',
+          invoiceCode: 'HD000009',
+          status: InvoiceStatus.PENDING,
+          branch: { branchName: 'Chi nhánh Quận 1' },
+          customer: { fullName: 'Nguyễn Văn A', phone: '0909123456' },
+        },
+      });
+
+      const ticket = await service.getPublicTicket('pay-public-1');
+
+      expect(paymentsRepository.findOne).toHaveBeenCalledWith({
+        where: { id: 'pay-public-1' },
+        relations: ['invoice', 'invoice.branch'],
+      });
+      expect(ticket).toEqual({
+        paymentId: 'pay-public-1',
+        status: PaymentStatus.PENDING,
+        paidAt: null,
+        invoiceCode: 'HD000009',
+        amount: 250_000,
+        qrImageUrl:
+          'https://vietqr.app/img?acc=0123456789&bank=VCB&amount=250000&des=VETAIHD000009&template=compact',
+        transferContent: 'VETAIHD000009',
+        accountNumber: '0123456789',
+        bankCode: 'VCB',
+        bankName: 'Vietcombank',
+        branchName: 'Chi nhánh Quận 1',
+      });
+      expect(Object.keys(ticket).sort()).toEqual([
+        'accountNumber',
+        'amount',
+        'bankCode',
+        'bankName',
+        'branchName',
+        'invoiceCode',
+        'paidAt',
+        'paymentId',
+        'qrImageUrl',
+        'status',
+        'transferContent',
+      ]);
+    });
+
+    it('trả về qrImageUrl = null khi payment đã SUCCESS hoặc hóa đơn đã PAID/CANCELLED', async () => {
+      const paidAt = new Date('2026-11-30T10:00:00Z');
+      const configService = { get: jest.fn(() => undefined) };
+      const { service, paymentsRepository } = createService({ configService });
+      paymentsRepository.findOne.mockResolvedValueOnce({
+        id: 'pay-done',
+        status: PaymentStatus.SUCCESS,
+        method: PaymentMethod.QR,
+        amount: 250_000,
+        paidAt,
+        referenceCode: 'VETAIHD000009',
+        invoice: {
+          invoiceCode: 'HD000009',
+          status: InvoiceStatus.PAID,
+          branch: { branchName: 'Chi nhánh Quận 1' },
+        },
+      });
+
+      const settled = await service.getPublicTicket('pay-done');
+      expect(settled).toEqual({
+        paymentId: 'pay-done',
+        status: PaymentStatus.SUCCESS,
+        paidAt,
+        invoiceCode: 'HD000009',
+        amount: 250_000,
+        qrImageUrl: null,
+        transferContent: null,
+        accountNumber: null,
+        bankCode: null,
+        bankName: null,
+        branchName: 'Chi nhánh Quận 1',
+      });
+
+      paymentsRepository.findOne.mockResolvedValueOnce({
+        id: 'pay-cancelled-inv',
+        status: PaymentStatus.PENDING,
+        method: PaymentMethod.QR,
+        amount: 100_000,
+        paidAt: null,
+        referenceCode: 'VETAIHD000010',
+        invoice: {
+          invoiceCode: 'HD000010',
+          status: InvoiceStatus.CANCELLED,
+          branch: { branchName: 'Chi nhánh Quận 1' },
+        },
+      });
+
+      const cancelled = await service.getPublicTicket('pay-cancelled-inv');
+      expect(cancelled.qrImageUrl).toBeNull();
+      expect(cancelled.accountNumber).toBeNull();
+    });
+
+    it('ném NotFoundException khi paymentId không tồn tại', async () => {
+      const { service, paymentsRepository } = createService();
+      paymentsRepository.findOne.mockResolvedValue(null);
+
+      await expect(service.getPublicTicket('missing-id')).rejects.toBeInstanceOf(NotFoundException);
     });
   });
 });

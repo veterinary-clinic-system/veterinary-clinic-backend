@@ -1,5 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { Examination } from '@/modules/clinical/domain/entities/examination.entity';
+import { PrescriptionStatus } from '@/shared/common/enums/prescription-status.enum';
 import {
   PDF_FONT_BOLD,
   PDF_FONT_REGULAR,
@@ -7,6 +8,79 @@ import {
   normalizePdfText,
   registerUnicodePdfFonts,
 } from '@/shared/pdf/pdf-fonts';
+
+const DIAGNOSIS_SEVERITY_LABELS: Record<string, string> = {
+  MILD: 'Nhẹ',
+  MODERATE: 'Trung bình',
+  SEVERE: 'Nặng',
+  CRITICAL: 'Nguy kịch',
+};
+
+const LAB_TEST_STATUS_LABELS: Record<string, string> = {
+  ORDERED: 'Đã chỉ định',
+  IN_PROGRESS: 'Đang thực hiện',
+  COMPLETED: 'Hoàn tất',
+};
+
+const formatExamDateVN = (value: Date | string): string => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return '-';
+  }
+  const parts = new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const pick = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? '';
+  return `${pick('day')}/${pick('month')}/${pick('year')} ${pick('hour')}:${pick('minute')}`;
+};
+
+const formatDateOnlyVN = (value?: string | null): string => {
+  const normalized = normalizePdfInlineText(value);
+  if (!normalized) {
+    return '-';
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(normalized);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : normalized;
+};
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function formatDosageWithUnit(dosage?: string | null, unit?: string | null): string {
+  const normalizedDosage = normalizePdfInlineText(dosage);
+  if (!normalizedDosage) {
+    return '-';
+  }
+  const normalizedUnit = normalizePdfInlineText(unit);
+  if (!normalizedUnit) {
+    return normalizedDosage;
+  }
+
+  const escapedUnit = escapeRegExp(normalizedUnit);
+  const startsWithLetter = /^\p{L}/u.test(normalizedUnit);
+  const boundaryPattern = startsWithLetter
+    ? new RegExp(`(?<!\\p{L})${escapedUnit}(?![\\p{L}\\p{N}])`, 'iu')
+    : new RegExp(`(?<![\\p{L}\\p{N}])${escapedUnit}(?![\\p{L}\\p{N}])`, 'iu');
+
+  if (boundaryPattern.test(normalizedDosage)) {
+    return normalizedDosage;
+  }
+
+  return `${normalizedDosage} ${normalizedUnit}`;
+}
+
+export function formatDoctorSignature(fullName?: string | null): string {
+  const normalized = normalizePdfInlineText(fullName, '-');
+  return /^bs\.?\s+/i.test(normalized) ? normalized : `BS. ${normalized}`;
+}
 
 export function renderExaminationPdf(
   doc: InstanceType<typeof PDFDocument>,
@@ -24,11 +98,8 @@ export function renderExaminationPdf(
   doc
     .font(PDF_FONT_BOLD)
     .fontSize(18)
-    .text(normalizePdfInlineText(branch?.branchName, 'Veterinary Clinic'), { align: 'center' });
-  doc
-    .font(PDF_FONT_BOLD)
-    .fontSize(10)
-    .text('EXAMINATION RECORD & PRESCRIPTION', { align: 'center' });
+    .text(normalizePdfInlineText(branch?.branchName, 'Phòng khám thú y'), { align: 'center' });
+  doc.font(PDF_FONT_BOLD).fontSize(10).text('PHIẾU KHÁM BỆNH & ĐƠN THUỐC', { align: 'center' });
   const branchAddress = normalizePdfInlineText(branch?.address);
   if (branchAddress) {
     doc.font(PDF_FONT_REGULAR).fontSize(9).fillColor('gray').text(branchAddress, {
@@ -39,36 +110,37 @@ export function renderExaminationPdf(
   doc.moveDown(1.5);
 
   doc.font(PDF_FONT_REGULAR).fontSize(11);
-  doc.text(`Pet: ${normalizePdfInlineText(pet?.name, '-')}`);
+  doc.text(`Thú cưng: ${normalizePdfInlineText(pet?.name, '-')}`);
   doc.text(
-    `Species: ${normalizePdfInlineText(pet?.breed?.species?.speciesName, '-')}    Breed: ${normalizePdfInlineText(pet?.breed?.breedName, '-')}`,
+    `Loài: ${normalizePdfInlineText(pet?.breed?.species?.speciesName, '-')}    Giống: ${normalizePdfInlineText(pet?.breed?.breedName, '-')}`,
   );
   doc.text(
-    `Owner: ${normalizePdfInlineText(owner?.fullName, '-')}    Phone: ${normalizePdfInlineText(owner?.phone, '-')}`,
+    `Chủ nuôi: ${normalizePdfInlineText(owner?.fullName, '-')}    SĐT: ${normalizePdfInlineText(owner?.phone, '-')}`,
   );
-  doc.text(`Exam date: ${new Date(examination.examinedAt).toLocaleString('en-GB')}`);
+  doc.text(`Ngày khám: ${formatExamDateVN(examination.examinedAt)}`);
   doc.moveDown();
 
-  doc.font(PDF_FONT_BOLD).fontSize(13).text('Vital signs', { underline: true });
+  doc.font(PDF_FONT_BOLD).fontSize(13).text('Sinh hiệu', { underline: true });
   doc.font(PDF_FONT_REGULAR).fontSize(11);
   doc.text(
-    `Temperature: ${examination.temperatureCelsius ?? '-'} °C     Weight: ${examination.weightKg ?? '-'} kg`,
+    `Nhiệt độ: ${examination.temperatureCelsius ?? '-'} °C     Cân nặng: ${examination.weightKg ?? '-'} kg`,
   );
   doc.text(
-    `Heart rate: ${examination.heartRateBpm ?? '-'} bpm     Respiratory rate: ${examination.respiratoryRateBpm ?? '-'} bpm`,
+    `Nhịp tim: ${examination.heartRateBpm ?? '-'} nhịp/phút     Nhịp thở: ${examination.respiratoryRateBpm ?? '-'} lần/phút`,
   );
   doc.moveDown();
 
   const diagnoses = examination.medicalRecord?.diagnoses ?? [];
-  doc.font(PDF_FONT_BOLD).fontSize(13).text('Diagnosis', { underline: true });
+  doc.font(PDF_FONT_BOLD).fontSize(13).text('Chẩn đoán', { underline: true });
   doc.font(PDF_FONT_REGULAR).fontSize(11);
   if (diagnoses.length > 0) {
     diagnoses.forEach((diagnosis, index) => {
-      const primary = diagnosis.isPrimary ? ' [primary]' : '';
-      let line = `${index + 1}. ${normalizePdfText(diagnosis.diagnosisText, '-')} - Severity: ${diagnosis.severity}${primary}`;
+      const primary = diagnosis.isPrimary ? ' [Chẩn đoán chính]' : '';
+      const severityLabel = DIAGNOSIS_SEVERITY_LABELS[diagnosis.severity] ?? diagnosis.severity;
+      let line = `${index + 1}. ${normalizePdfText(diagnosis.diagnosisText, '-')} - Mức độ: ${severityLabel}${primary}`;
       const diagnosisNotes = normalizePdfText(diagnosis.notes);
       if (diagnosisNotes) {
-        line += `, Notes: ${diagnosisNotes}`;
+        line += `, Ghi chú: ${diagnosisNotes}`;
       }
       doc.text(line);
     });
@@ -76,7 +148,7 @@ export function renderExaminationPdf(
     doc.text(normalizePdfText(examination.diagnosisText, '-'));
     if (examination.diseaseGroups?.length) {
       doc.text(
-        `Disease group(s): ${examination.diseaseGroups.map((group) => normalizePdfInlineText(group)).join(', ')}`,
+        `Nhóm bệnh: ${examination.diseaseGroups.map((group) => normalizePdfInlineText(group)).join(', ')}`,
       );
     }
   }
@@ -84,16 +156,16 @@ export function renderExaminationPdf(
 
   const treatments = examination.medicalRecord?.treatments ?? [];
   if (treatments.length > 0) {
-    doc.font(PDF_FONT_BOLD).fontSize(13).text('Treatments', { underline: true });
+    doc.font(PDF_FONT_BOLD).fontSize(13).text('Phác đồ điều trị', { underline: true });
     doc.font(PDF_FONT_REGULAR).fontSize(11);
     treatments.forEach((treatment, index) => {
       const period = treatment.endDate
-        ? `${treatment.startDate} → ${treatment.endDate}`
-        : `${treatment.startDate} → ongoing`;
+        ? `${formatDateOnlyVN(treatment.startDate)} → ${formatDateOnlyVN(treatment.endDate)}`
+        : `${formatDateOnlyVN(treatment.startDate)} → đang điều trị`;
       let line = `${index + 1}. ${normalizePdfText(treatment.method, '-')} (${period})`;
       const instruction = normalizePdfText(treatment.instruction);
       if (instruction) {
-        line += ` - Instructions: ${instruction}`;
+        line += ` - Hướng dẫn: ${instruction}`;
       }
       doc.text(line);
     });
@@ -102,28 +174,26 @@ export function renderExaminationPdf(
 
   const doctorNotes = normalizePdfText(examination.notes);
   if (doctorNotes) {
-    doc.font(PDF_FONT_BOLD).fontSize(13).text('Doctor notes', { underline: true });
+    doc.font(PDF_FONT_BOLD).fontSize(13).text('Ghi chú của bác sĩ', { underline: true });
     doc.font(PDF_FONT_REGULAR).fontSize(11).text(doctorNotes);
     doc.moveDown();
   }
 
-  const prescriptionItems = (examination.medicalRecord?.prescriptions ?? []).flatMap(
-    (p) => p.items ?? [],
-  );
-  doc.font(PDF_FONT_BOLD).fontSize(13).text('Prescribed medications', { underline: true });
+  const prescriptionItems = (examination.medicalRecord?.prescriptions ?? [])
+    .filter((prescription) => prescription.status !== PrescriptionStatus.CANCELLED)
+    .flatMap((prescription) => prescription.items ?? []);
+  doc.font(PDF_FONT_BOLD).fontSize(13).text('Đơn thuốc', { underline: true });
   doc.font(PDF_FONT_REGULAR).fontSize(11);
   if (prescriptionItems.length === 0) {
-    doc.text('None');
+    doc.text('Không có');
   } else {
     prescriptionItems.forEach((item, index) => {
-      const name = normalizePdfInlineText(item.medication?.item?.itemName, 'Medication');
-      const unitValue = normalizePdfInlineText(item.medication?.unit);
-      const unit = unitValue ? ` ${unitValue}` : '';
-      const dosage = normalizePdfInlineText(item.dosage, '-');
-      let line = `${index + 1}. ${name} - Dosage: ${dosage}${unit}, Duration: ${item.durationDays} day(s)`;
+      const name = normalizePdfInlineText(item.medication?.item?.itemName, 'Thuốc');
+      const dosage = formatDosageWithUnit(item.dosage, item.medication?.unit);
+      let line = `${index + 1}. ${name} - Liều dùng: ${dosage}, Thời gian: ${item.durationDays} ngày`;
       const instructions = normalizePdfText(item.instructions);
       if (instructions) {
-        line += `, Instructions: ${instructions}`;
+        line += `, Cách dùng: ${instructions}`;
       }
       doc.text(line);
     });
@@ -131,16 +201,29 @@ export function renderExaminationPdf(
   doc.moveDown();
 
   const labTestOrders = examination.medicalRecord?.labTestOrders ?? [];
-  doc.font(PDF_FONT_BOLD).fontSize(13).text('Lab tests', { underline: true });
+  doc.font(PDF_FONT_BOLD).fontSize(13).text('Xét nghiệm', { underline: true });
   doc.font(PDF_FONT_REGULAR).fontSize(11);
   if (labTestOrders.length === 0) {
-    doc.text('None');
+    doc.text('Không có');
   } else {
     labTestOrders.forEach((test, index) => {
-      let line = `${index + 1}. ${normalizePdfInlineText(test.testName, '-')} - Status: ${test.status}`;
-      const resultText = normalizePdfText(test.resultText);
-      if (resultText) {
-        line += `, Result: ${resultText}`;
+      const statusLabel = LAB_TEST_STATUS_LABELS[test.status] ?? test.status;
+      let line = `${index + 1}. ${normalizePdfInlineText(test.testName, '-')} - Trạng thái: ${statusLabel}`;
+      const structuredResults = (test.results ?? [])
+        .map((result) => {
+          const unit = normalizePdfInlineText(result.unit);
+          return `${normalizePdfInlineText(result.parameter)}: ${result.value}${unit ? ` ${unit}` : ''}`;
+        })
+        .join('; ');
+      const rawResultText = normalizePdfText(test.resultText);
+      const compactResultText = rawResultText.replace(/\s+/g, '');
+      const meaningfulResultText =
+        rawResultText && compactResultText !== '{}' && compactResultText !== '[]'
+          ? rawResultText
+          : '';
+      const combinedResult = [structuredResults, meaningfulResultText].filter(Boolean).join(' — ');
+      if (combinedResult) {
+        line += `, Kết quả: ${combinedResult}`;
       }
       doc.text(line);
     });
@@ -150,7 +233,7 @@ export function renderExaminationPdf(
   doc.font(PDF_FONT_REGULAR).fontSize(11).text('_______________________________', {
     align: 'right',
   });
-  doc.font(PDF_FONT_BOLD).text(`Dr. ${normalizePdfInlineText(doctor?.fullName, '-')}`, {
+  doc.font(PDF_FONT_BOLD).text(formatDoctorSignature(doctor?.fullName), {
     align: 'right',
   });
 }

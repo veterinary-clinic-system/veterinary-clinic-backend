@@ -37,6 +37,7 @@ const EXAMINATION_DETAIL_RELATIONS = [
   'medicalRecord.prescriptions.items.medication',
   'medicalRecord.prescriptions.items.medication.item',
   'medicalRecord.labTestOrders',
+  'medicalRecord.labTestOrders.results',
 ];
 
 @Injectable()

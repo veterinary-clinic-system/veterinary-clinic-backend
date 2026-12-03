@@ -37,6 +37,20 @@ export interface SepayQrTicket {
   bankName: string;
 }
 
+export interface PublicSepayTicket {
+  paymentId: string;
+  status: PaymentStatus;
+  paidAt: Date | null;
+  invoiceCode: string | null;
+  amount: number;
+  qrImageUrl: string | null;
+  transferContent: string | null;
+  accountNumber: string | null;
+  bankCode: string | null;
+  bankName: string | null;
+  branchName: string | null;
+}
+
 const DEFAULT_SEPAY_QR_ENDPOINT = 'https://qr.sepay.vn/img';
 const DEFAULT_SEPAY_TRANSFER_PREFIX = 'VETCARE';
 
@@ -416,6 +430,66 @@ export class SepayService {
     const payment = await this.paymentsRepository.findOne({ where: { id: paymentId } });
     if (!payment) throw new NotFoundException('Không tìm thấy giao dịch');
     return { status: payment.status, paidAt: payment.paidAt };
+  }
+
+  async getPublicTicket(paymentId: string): Promise<PublicSepayTicket> {
+    const payment = await this.paymentsRepository.findOne({
+      where: { id: paymentId },
+      relations: ['invoice', 'invoice.branch'],
+    });
+    if (!payment) throw new NotFoundException('Không tìm thấy giao dịch');
+
+    const invoice = payment.invoice ?? null;
+    const invoiceCode = invoice?.invoiceCode ?? null;
+    const amount = Number(payment.amount);
+    const branchName = invoice?.branch?.branchName ?? null;
+    const isInvoiceOpen =
+      !!invoice &&
+      invoice.status !== InvoiceStatus.PAID &&
+      invoice.status !== InvoiceStatus.CANCELLED &&
+      invoice.status !== InvoiceStatus.REFUNDED;
+    const isQrActive =
+      payment.status === PaymentStatus.PENDING &&
+      payment.method === PaymentMethod.QR &&
+      isInvoiceOpen;
+
+    if (!isQrActive || !invoiceCode) {
+      return {
+        paymentId: payment.id,
+        status: payment.status,
+        paidAt: payment.paidAt,
+        invoiceCode,
+        amount,
+        qrImageUrl: null,
+        transferContent: null,
+        accountNumber: null,
+        bankCode: null,
+        bankName: null,
+        branchName,
+      };
+    }
+
+    const { accountNumber, bankCode, qrEndpoint, prefix } = this.requireConfig();
+    const transferContent =
+      payment.referenceCode?.trim() || this.formatTransferContent(prefix, invoiceCode);
+    const qrImageUrl =
+      `${qrEndpoint}?acc=${encodeURIComponent(accountNumber)}` +
+      `&bank=${encodeURIComponent(bankCode)}` +
+      `&amount=${amount}&des=${encodeURIComponent(transferContent)}&template=compact`;
+
+    return {
+      paymentId: payment.id,
+      status: payment.status,
+      paidAt: payment.paidAt,
+      invoiceCode,
+      amount,
+      qrImageUrl,
+      transferContent,
+      accountNumber,
+      bankCode,
+      bankName: resolveSepayBankName(bankCode),
+      branchName,
+    };
   }
 
   async cancelTicket(paymentId: string): Promise<void> {

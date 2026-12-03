@@ -39,7 +39,9 @@ export class OperationalReportsService {
         COALESCE(ABS(SUM(p."amount") FILTER (
           WHERE p."status" = 'REFUNDED')), 0)                            AS "totalRefunded",
         COUNT(DISTINCT p."invoice_id") FILTER (
-          WHERE p."status" IN ('SUCCESS', 'REFUNDED'))                   AS "invoiceCount"
+          WHERE p."status" IN ('SUCCESS', 'REFUNDED'))                   AS "invoiceCount",
+        COUNT(DISTINCT p."invoice_id") FILTER (
+          WHERE p."status" = 'REFUNDED')                                 AS "refundedInvoiceCount"
         FROM "payments" p
         JOIN "invoices" i ON i."id" = p."invoice_id" AND i."deleted_at" IS NULL
        WHERE p."deleted_at" IS NULL
@@ -98,6 +100,7 @@ export class OperationalReportsService {
       totalRefunded: Number(row.totalRefunded ?? 0),
       totalUnpaid: Number(outstanding.totalUnpaid ?? 0),
       invoiceCount: Number(row.invoiceCount ?? 0),
+      refundedInvoiceCount: Number(row.refundedInvoiceCount ?? 0),
       unpaidInvoiceCount: Number(outstanding.unpaidInvoiceCount ?? 0),
     };
   }
@@ -111,7 +114,7 @@ export class OperationalReportsService {
                  CASE
                    WHEN b."deleted_at" IS NULL
                     AND b."quantity" > 0
-                    AND (b."expiry_date" IS NULL OR b."expiry_date" > CURRENT_DATE)
+                    AND (b."expiry_date" IS NULL OR b."expiry_date" >= (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)
                    THEN b."quantity"
                    ELSE 0
                  END
@@ -135,7 +138,7 @@ export class OperationalReportsService {
           LEFT JOIN "medications" me ON me."item_id" = it."id" AND me."deleted_at" IS NULL
           LEFT JOIN "vaccines"    va ON va."item_id" = it."id" AND va."deleted_at" IS NULL
          WHERE inv."deleted_at" IS NULL AND inv."active" = true
-           AND it."item_type" != 'SERVICE'
+           AND it."itemType" NOT IN ('SERVICE', 'LAB_TEST')
            AND ($1::uuid IS NULL OR inv."branch_id" = $1::uuid)
       )
       SELECT
@@ -154,20 +157,24 @@ export class OperationalReportsService {
     const [batches] = await this.dataSource.query<[Record<string, string | null>]>(
       `
       SELECT
-        COUNT(*) FILTER (WHERE b."expiry_date" < (CURRENT_TIMESTAMP AT TIME ZONE $3)::date)
+        COUNT(*) FILTER (WHERE b."expiry_date" < (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)
                                                                      AS "expired",
-        COUNT(*) FILTER (WHERE b."expiry_date" >= (CURRENT_TIMESTAMP AT TIME ZONE $3)::date
-                           AND b."expiry_date" <= (CURRENT_TIMESTAMP AT TIME ZONE $3)::date
-                             + ($2::int * INTERVAL '1 day'))
+        COUNT(*) FILTER (WHERE b."expiry_date" >= (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+                           AND b."expiry_date" <= ((NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + $2::int))
                                                                      AS "expiringSoon"
         FROM "inventory_batches" b
-        JOIN "inventory_items" inv ON inv."id" = b."inventory_item_id" AND inv."deleted_at" IS NULL
+        JOIN "inventory_items" inv
+          ON inv."id" = b."inventory_item_id"
+         AND inv."deleted_at" IS NULL
+         AND inv."active" = true
+        JOIN "items" it ON it."id" = inv."item_id" AND it."deleted_at" IS NULL
        WHERE b."deleted_at" IS NULL
          AND b."quantity" > 0
          AND b."expiry_date" IS NOT NULL
+         AND it."itemType" NOT IN ('SERVICE', 'LAB_TEST')
          AND ($1::uuid IS NULL OR inv."branch_id" = $1::uuid)
       `,
-      [branchId ?? null, this.expiringSoonDays, this.timezone],
+      [branchId ?? null, this.expiringSoonDays],
     );
 
     return {
