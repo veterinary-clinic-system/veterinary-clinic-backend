@@ -2,14 +2,18 @@ import 'reflect-metadata';
 import 'dotenv/config';
 import { DataSource, DataSourceOptions } from 'typeorm';
 import * as entities from './entity-registry';
+import { buildPostgresConnectionOptions } from './postgres-connection';
 
 export const dataSourceOptions: DataSourceOptions = {
-  type: 'postgres',
-  host: process.env.DB_HOST ?? 'localhost',
-  port: parseInt(process.env.DB_PORT ?? '5432', 10),
-  username: process.env.DB_USERNAME ?? 'vetclinic',
-  password: process.env.DB_PASSWORD ?? 'vetclinic',
-  database: process.env.DB_DATABASE ?? 'veterinary_clinic',
+  ...buildPostgresConnectionOptions({
+    url: process.env.DATABASE_URL,
+    host: process.env.DB_HOST,
+    port: process.env.DB_PORT,
+    username: process.env.DB_USERNAME,
+    password: process.env.DB_PASSWORD,
+    database: process.env.DB_DATABASE,
+    ssl: process.env.DB_SSL,
+  }),
   entities: Object.values(entities),
   migrations: [__dirname + '/migrations/*{.ts,.js}'],
   synchronize: false,

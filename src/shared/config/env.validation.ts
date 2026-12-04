@@ -31,20 +31,46 @@ class EnvironmentVariables {
   @Max(65535)
   PORT: number;
 
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => {
+    if (typeof value !== 'string') return value;
+    const trimmed = value.trim();
+    return trimmed === '' ? undefined : trimmed;
+  })
+  @IsString()
+  @Matches(/^postgres(?:ql)?:\/\/\S+$/, {
+    message: 'DATABASE_URL must start with postgres:// or postgresql://',
+  })
+  DATABASE_URL: string;
+
+  @ValidateIf((environment: EnvironmentVariables) => !environment.DATABASE_URL)
   @IsString()
   DB_HOST: string;
 
+  @ValidateIf((environment: EnvironmentVariables) => !environment.DATABASE_URL)
   @IsInt()
   DB_PORT: number;
 
+  @ValidateIf((environment: EnvironmentVariables) => !environment.DATABASE_URL)
   @IsString()
   DB_USERNAME: string;
 
+  @ValidateIf((environment: EnvironmentVariables) => !environment.DATABASE_URL)
   @IsString()
   DB_PASSWORD: string;
 
+  @ValidateIf((environment: EnvironmentVariables) => !environment.DATABASE_URL)
   @IsString()
   DB_DATABASE: string;
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => {
+    if (typeof value !== 'string') return value;
+    const trimmed = value.trim().toLowerCase();
+    return trimmed === '' ? undefined : trimmed;
+  })
+  @IsIn(['true', 'false', 'require', 'no-verify', 'verify-ca', 'verify-full', 'disable'])
+  DB_SSL: string;
 
   @IsOptional()
   @IsString()
@@ -88,6 +114,22 @@ class EnvironmentVariables {
   @IsString()
   @IsOptional()
   S3_REGION: string;
+
+  @IsUrl({ require_tld: false, protocols: ['https', 'http'], require_protocol: true })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' && value.trim() === '' ? undefined : value,
+  )
+  S3_ENDPOINT: string;
+
+  @IsIn(['true', 'false'])
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => {
+    if (typeof value !== 'string') return value;
+    const trimmed = value.trim().toLowerCase();
+    return trimmed === '' ? undefined : trimmed;
+  })
+  S3_FORCE_PATH_STYLE: string;
 
   @IsUrl({ require_tld: false, protocols: ['https', 'http'], require_protocol: true })
   @IsOptional()

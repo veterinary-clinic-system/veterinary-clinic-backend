@@ -10,7 +10,13 @@ import { PublicUploadCategoryGuard } from './guards/public-upload-category.guard
 import { STORAGE_PROVIDER } from './ports/storage.port';
 import { StorageModule } from './storage.module';
 
-const STORAGE_ENV = ['S3_BUCKET', 'S3_REGION', 'S3_PUBLIC_BASE_URL'];
+const STORAGE_ENV = [
+  'S3_BUCKET',
+  'S3_REGION',
+  'S3_ENDPOINT',
+  'S3_FORCE_PATH_STYLE',
+  'S3_PUBLIC_BASE_URL',
+];
 
 @Global()
 @Module({

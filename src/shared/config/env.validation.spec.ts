@@ -70,6 +70,40 @@ describe('validateEnv', () => {
     );
   });
 
+  it('accepts Neon DATABASE_URL without individual DB_* vars and validates R2 S3_ENDPOINT', () => {
+    const { DB_HOST, DB_PORT, DB_USERNAME, DB_PASSWORD, DB_DATABASE, ...rest } = validConfig;
+    void DB_HOST;
+    void DB_PORT;
+    void DB_USERNAME;
+    void DB_PASSWORD;
+    void DB_DATABASE;
+
+    expect(() =>
+      validateEnv({
+        ...rest,
+        DATABASE_URL: 'postgresql://neondb_owner:pass@ep-demo.neon.tech/neondb?sslmode=require',
+        DB_SSL: 'require',
+        S3_ENDPOINT: 'https://account123.r2.cloudflarestorage.com',
+        S3_FORCE_PATH_STYLE: 'false',
+        S3_PUBLIC_BASE_URL: 'https://media.example.com',
+      }),
+    ).not.toThrow();
+
+    expect(() =>
+      validateEnv({
+        ...rest,
+        DATABASE_URL: 'mysql://invalid',
+      }),
+    ).toThrow('Invalid environment configuration');
+
+    expect(() =>
+      validateEnv({
+        ...validConfig,
+        S3_ENDPOINT: 'not-a-url',
+      }),
+    ).toThrow('Invalid environment configuration');
+  });
+
   describe('SePay production guards (BUG-10b)', () => {
     const prodConfig = {
       ...validConfig,

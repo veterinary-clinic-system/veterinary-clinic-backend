@@ -13,6 +13,7 @@ import { REDIS_CLIENT } from '@/shared/redis/redis.constants';
 import { Public } from '@/shared/common/decorators/public.decorator';
 
 const PROBE_TIMEOUT_MS = 3000;
+const DB_PROBE_TIMEOUT_MS = 5000;
 
 @ApiTags('health')
 @Controller('health')
@@ -33,7 +34,7 @@ export class HealthController {
     const auxiliary = await this.probeAuxiliary();
 
     const result = await this.health.check([
-      () => this.db.pingCheck('postgres', { timeout: PROBE_TIMEOUT_MS }),
+      () => this.db.pingCheck('postgres', { timeout: DB_PROBE_TIMEOUT_MS }),
     ]);
 
     return {

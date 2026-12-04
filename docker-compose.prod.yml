@@ -1,20 +1,19 @@
 name: vcms-prod
 
-# Chay toan bo he thong tren mot may chu (Lightsail): Postgres, Redis, API,
-# worker, AI va mot tunnel. Khong service nao mo cong ra may chu - API ra
-# Internet qua tunnel ket noi tu trong ra. Chon tunnel bang COMPOSE_PROFILES
-# trong prod.env:
+# Chay toan bo he thong tren mot may chu (EC2 / Lightsail / VPS Ubuntu): Redis, API,
+# worker, AI va mot tunnel (kem Postgres local tuy chon neu khong dung Neon). Khong
+# service nao mo cong ra may chu - API ra Internet qua tunnel ket noi tu trong ra.
+# Chon profile bang COMPOSE_PROFILES trong prod.env (nhieu profile cach nhau dau phay):
+#   cloudflare - Cloudflare Tunnel co ten (can ten mien tren Cloudflare, khuyen dung)
 #   ngrok      - static domain mien phi cua ngrok (chua co ten mien rieng)
-#   cloudflare - Cloudflare Tunnel co ten (can ten mien tren Cloudflare)
 #   cloudfront - AWS CloudFront (dxxxx.cloudfront.net) goi vao cong 80; day la
 #                ngoai le duy nhat mo cong, chan bang header bi mat (xem
 #                deploy/cloudfront.Caddyfile)
-# Ca hai giu nguyen dia chi qua moi lan deploy, khac quick tunnel
-# (trycloudflare.com) doi URL moi lan chay lai.
+#   local-db   - bat container Postgres 16 ngay tren may chu thay vi dung Neon/DB ngoai
 #
-# Ba repo phai nam canh nhau: ../worker, ../veterinary-clinic-ai.
+# Ba repo phai nam canh nhau khi build tay: ../worker, ../veterinary-clinic-ai.
 # Bien moi truong lay tu prod.env (xem prod.env.example):
-#   docker compose --env-file prod.env -f docker-compose.prod.yml up -d --build
+#   docker compose --env-file prod.env -f docker-compose.prod.yml up -d
 #
 # CD: GitHub Actions build image api/worker/ai, day len GHCR roi SSH vao may chu chay
 # deploy/deploy.sh <service> (keo image moi, khong build tren may chu). Ghim mot ban cu
@@ -22,15 +21,16 @@ name: vcms-prod
 services:
   postgres:
     image: postgres:16-alpine
+    profiles: [local-db]
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${DB_USERNAME}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-      POSTGRES_DB: ${DB_DATABASE}
+      POSTGRES_USER: ${DB_USERNAME:-vetclinic}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-vetclinic}
+      POSTGRES_DB: ${DB_DATABASE:-veterinary_clinic}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}']
+      test: ['CMD-SHELL', 'pg_isready -U ${DB_USERNAME:-vetclinic} -d ${DB_DATABASE:-veterinary_clinic}']
       interval: 5s
       timeout: 5s
       retries: 10
@@ -59,14 +59,14 @@ services:
       NODE_ENV: production
       TZ: Asia/Ho_Chi_Minh
       PORT: '3000'
-      DB_HOST: postgres
-      DB_PORT: '5432'
+      DATABASE_URL: ${DATABASE_URL:-}
+      DB_HOST: ${DB_HOST:-postgres}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_SSL: ${DB_SSL:-}
       REDIS_HOST: redis
       REDIS_PORT: '6379'
       AI_SERVICE_BASE_URL: http://ai:8000
     depends_on:
-      postgres:
-        condition: service_healthy
       redis:
         condition: service_healthy
     healthcheck:
@@ -87,8 +87,10 @@ services:
     environment:
       NODE_ENV: production
       TZ: Asia/Ho_Chi_Minh
-      DB_HOST: postgres
-      DB_PORT: '5432'
+      DATABASE_URL: ${DATABASE_URL:-}
+      DB_HOST: ${DB_HOST:-postgres}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_SSL: ${DB_SSL:-}
       REDIS_HOST: redis
       REDIS_PORT: '6379'
     depends_on:
@@ -102,11 +104,14 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
-      DB_HOST: postgres
-      DB_PORT: '5432'
-      DB_USERNAME: ${DB_USERNAME}
-      DB_PASSWORD: ${DB_PASSWORD}
-      DB_DATABASE: ${DB_DATABASE}
+      DATABASE_URL: ${DATABASE_URL:-}
+      DB_HOST: ${DB_HOST:-postgres}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_USERNAME: ${DB_USERNAME:-}
+      DB_PASSWORD: ${DB_PASSWORD:-}
+      DB_DATABASE: ${DB_DATABASE:-}
+      DB_SSL: ${DB_SSL:-}
+      DB_SSLMODE: ${DB_SSLMODE:-}
       AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN}
       # OpenRouter: DeepSeek doc anh + LLM du phong khi Jev loi; Jev qua Decisions API.
       LLM_BASE_URL: ${LLM_BASE_URL:-}
@@ -118,19 +123,16 @@ services:
       JEV_API_KEY: ${JEV_API_KEY:-}
       JEV_MODEL: ${JEV_MODEL:-}
       JEV_SYMPTOM_THRESHOLD: ${JEV_SYMPTOM_THRESHOLD:-}
-      # Ten cu, service AI chi doc khi bien moi o tren de trong.
+      # Ten cu, chi doc khi bien moi o tren de trong.
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
       OPENROUTER_JEV_MODEL: ${OPENROUTER_JEV_MODEL:-}
       OPENROUTER_DECISIONS_URL: ${OPENROUTER_DECISIONS_URL:-}
-      CORS_ALLOW_ORIGINS: ${AI_CORS_ALLOW_ORIGINS}
-      # Goc URL anh/video S3 (qua CloudFront) ma AI duoc phep tai ve.
+      CORS_ALLOW_ORIGINS: ${AI_CORS_ALLOW_ORIGINS:-*}
+      # Goc URL anh/video (Cloudflare R2 hoac S3 qua CloudFront) ma AI duoc phep tai ve.
       MEDIA_BASE_URLS: ${S3_PUBLIC_BASE_URL:-}
     volumes:
       - ai-state:/app/state
-    depends_on:
-      postgres:
-        condition: service_healthy
 
   cloudflared:
     image: cloudflare/cloudflared:latest
@@ -138,7 +140,7 @@ services:
     restart: unless-stopped
     command: ['tunnel', '--no-autoupdate', 'run']
     environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
     depends_on:
       - api
 
@@ -146,9 +148,9 @@ services:
     image: ngrok/ngrok:3
     profiles: [ngrok]
     restart: unless-stopped
-    command: ['http', '--url=${NGROK_DOMAIN}', 'api:3000']
+    command: ['http', '--url=${NGROK_DOMAIN:-}', 'api:3000']
     environment:
-      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
     depends_on:
       - api
 
@@ -159,7 +161,7 @@ services:
     ports:
       - '80:80'
     environment:
-      CLOUDFRONT_ORIGIN_SECRET: ${CLOUDFRONT_ORIGIN_SECRET}
+      CLOUDFRONT_ORIGIN_SECRET: ${CLOUDFRONT_ORIGIN_SECRET:-}
     volumes:
       - ./deploy/cloudfront.Caddyfile:/etc/caddy/Caddyfile:ro
     depends_on:

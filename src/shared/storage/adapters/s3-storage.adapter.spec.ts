@@ -4,7 +4,7 @@ import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { FileCategory } from '@/shared/storage/file-category.enum';
 import { S3StorageAdapter } from './s3-storage.adapter';
 
-function config(s3: Record<string, string | undefined>): ConfigService {
+function config(s3: Record<string, string | boolean | undefined>): ConfigService {
   return new ConfigService({ files: { s3 } });
 }
 
@@ -50,6 +50,23 @@ describe('S3StorageAdapter', () => {
       Key: stored.path,
       ContentType: 'application/pdf',
     });
+  });
+
+  it('supports Cloudflare R2 custom endpoint without explicit region', async () => {
+    const send = jest.spyOn(S3Client.prototype, 'send').mockResolvedValue({} as never);
+    const adapter = new S3StorageAdapter(
+      config({
+        bucket: 'vetcare-media',
+        endpoint: 'https://account123.r2.cloudflarestorage.com',
+        publicBaseUrl: 'https://media.example.com/',
+        forcePathStyle: false,
+      }),
+    );
+
+    const stored = await adapter.save(FileCategory.LAB_RESULT, pdf);
+
+    expect(stored.url).toBe(`https://media.example.com/${stored.path}`);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it('maps S3 errors to 503', async () => {
