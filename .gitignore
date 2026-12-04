@@ -18,3 +18,4 @@ backups/
 
 # Bien moi truong production tren may chu
 prod.env
+.neon

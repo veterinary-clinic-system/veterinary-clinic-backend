@@ -60,6 +60,7 @@ services:
       TZ: Asia/Ho_Chi_Minh
       PORT: '3000'
       DATABASE_URL: ${DATABASE_URL:-}
+      DATABASE_URL_UNPOOLED: ${DATABASE_URL_UNPOOLED:-}
       DB_HOST: ${DB_HOST:-postgres}
       DB_PORT: ${DB_PORT:-5432}
       DB_SSL: ${DB_SSL:-}

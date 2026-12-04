@@ -28,6 +28,8 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1162.0",
+    "@neon/config": "^1.14.17",
+    "@neon/env": "^2.1.20",
     "@nestjs/axios": "^3.1.1",
     "@nestjs/common": "^10.4.4",
     "@nestjs/config": "^3.3.0",

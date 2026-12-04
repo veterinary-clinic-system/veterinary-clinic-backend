@@ -6,7 +6,8 @@ import { buildPostgresConnectionOptions } from './postgres-connection';
 
 export const dataSourceOptions: DataSourceOptions = {
   ...buildPostgresConnectionOptions({
-    url: process.env.DATABASE_URL,
+    // Migration / seed ưu tiên kết nối trực tiếp (unpooled) theo khuyến nghị của Neon.
+    url: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL,
     host: process.env.DB_HOST,
     port: process.env.DB_PORT,
     username: process.env.DB_USERNAME,

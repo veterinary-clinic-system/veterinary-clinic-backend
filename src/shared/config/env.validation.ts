@@ -43,6 +43,18 @@ class EnvironmentVariables {
   })
   DATABASE_URL: string;
 
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => {
+    if (typeof value !== 'string') return value;
+    const trimmed = value.trim();
+    return trimmed === '' ? undefined : trimmed;
+  })
+  @IsString()
+  @Matches(/^postgres(?:ql)?:\/\/\S+$/, {
+    message: 'DATABASE_URL_UNPOOLED must start with postgres:// or postgresql://',
+  })
+  DATABASE_URL_UNPOOLED: string;
+
   @ValidateIf((environment: EnvironmentVariables) => !environment.DATABASE_URL)
   @IsString()
   DB_HOST: string;
