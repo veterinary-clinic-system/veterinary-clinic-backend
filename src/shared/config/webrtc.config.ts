@@ -1,6 +1,7 @@
 import { registerAs } from '@nestjs/config';
 
-const DEFAULT_STUN_URLS = 'stun:stun.l.google.com:19302';
+const DEFAULT_STUN_URLS =
+  'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun.cloudflare.com:3478';
 
 function splitUrls(value: string | undefined): string[] {
   return (value ?? '')
@@ -14,7 +15,7 @@ function splitUrls(value: string | undefined): string[] {
  * ra Internet thật (4G, NAT đối xứng) thì cần TURN - đặt WEBRTC_TURN_URLS kèm tài khoản.
  */
 export default registerAs('webrtc', () => {
-  const stunUrls = splitUrls(process.env.WEBRTC_STUN_URLS ?? DEFAULT_STUN_URLS);
+  const stunUrls = splitUrls(process.env.WEBRTC_STUN_URLS?.trim() || DEFAULT_STUN_URLS);
   const turnUrls = splitUrls(process.env.WEBRTC_TURN_URLS);
 
   const iceServers: { urls: string[]; username?: string; credential?: string }[] = [];
