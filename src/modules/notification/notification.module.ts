@@ -20,7 +20,6 @@ import { DevicesController } from '@/modules/notification/presentation/devices.c
 import { NotificationProviderRegistry } from '@/modules/notification/infrastructure/providers/notification-provider.registry';
 import { EmailNotificationProvider } from '@/modules/notification/infrastructure/providers/email-notification.provider';
 import { LogNotificationProvider } from '@/modules/notification/infrastructure/providers/log-notification.provider';
-import { SmsNotificationProvider } from '@/modules/notification/infrastructure/providers/sms-notification.provider';
 import { PushNotificationProvider } from '@/modules/notification/infrastructure/providers/push-notification.provider';
 import { ExpoPushSender } from '@/modules/notification/infrastructure/push/expo-push.sender';
 
@@ -47,7 +46,6 @@ import { ExpoPushSender } from '@/modules/notification/infrastructure/push/expo-
     StaffNotificationsService,
     NotificationProviderRegistry,
     LogNotificationProvider,
-    SmsNotificationProvider,
     EmailNotificationProvider,
     PushNotificationsService,
     OwnerNotificationsService,

@@ -392,11 +392,14 @@ export class NotificationsService {
   }
 
   private async dispatch(notification: Notification): Promise<Notification> {
-    // Thông báo Zalo tạo trước khi bỏ kênh này: đóng lại, không gửi và không thử lại.
-    if (notification.channel === NotificationChannel.ZALO) {
+    // Thông báo SMS/Zalo tạo trước khi bỏ các kênh này: đóng lại, không gửi, không thử lại.
+    if (
+      notification.channel === NotificationChannel.ZALO ||
+      notification.channel === NotificationChannel.SMS
+    ) {
       notification.status = NotificationStatus.FAILED;
       notification.attemptCount = MAX_SEND_ATTEMPTS;
-      notification.errorMessage = 'Kênh Zalo đã ngừng sử dụng';
+      notification.errorMessage = `Kênh ${notification.channel} đã ngừng sử dụng`;
       return this.notificationsRepository.save(notification);
     }
     const provider = this.providerRegistry.resolve(notification.channel);

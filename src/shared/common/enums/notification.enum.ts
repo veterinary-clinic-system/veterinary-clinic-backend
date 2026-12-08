@@ -1,9 +1,9 @@
 export enum NotificationChannel {
-  SMS = 'SMS',
   /**
-   * ĐÃ NGỪNG: không còn gửi qua Zalo. Giữ giá trị chỉ để đọc được các dòng `notifications`
-   * cũ trong CSDL (kiểu enum của Postgres) - không tạo thông báo mới với kênh này.
+   * SMS và ZALO ĐÃ NGỪNG: không còn gửi qua hai kênh này. Giữ giá trị chỉ để đọc được các
+   * dòng `notifications` cũ trong CSDL (kiểu enum của Postgres) - không tạo thông báo mới.
    */
+  SMS = 'SMS',
   ZALO = 'ZALO',
 
   EMAIL = 'EMAIL',

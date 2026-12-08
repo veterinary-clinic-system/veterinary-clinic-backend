@@ -1,9 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { NotificationChannel } from '@/common/enums/notification.enum';
 import { NotificationProvider } from './notification-provider.interface';
 import { LogNotificationProvider } from './log-notification.provider';
-import { SmsNotificationProvider } from './sms-notification.provider';
 
 /**
  * Resolves a channel to its provider. `NOTIFICATION_PROVIDER=log` (the default) routes
@@ -12,21 +10,11 @@ import { SmsNotificationProvider } from './sms-notification.provider';
  */
 @Injectable()
 export class NotificationProviderRegistry {
-  constructor(
-    private readonly configService: ConfigService,
-    private readonly logProvider: LogNotificationProvider,
-    private readonly smsProvider: SmsNotificationProvider,
-  ) {}
+  constructor(private readonly logProvider: LogNotificationProvider) {}
 
-  // Kênh Zalo đã ngừng sử dụng: mọi kênh còn lại của module cũ đi qua SMS.
+  // Module cũ (không còn nạp trong AppModule): SMS và Zalo đã bỏ, mọi kênh chỉ ghi log.
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   resolve(_channel: NotificationChannel): NotificationProvider {
-    const mode = this.configService.get<string>('notification.provider');
-
-    if (mode === 'log' || !mode) {
-      return this.logProvider;
-    }
-
-    return this.smsProvider;
+    return this.logProvider;
   }
 }

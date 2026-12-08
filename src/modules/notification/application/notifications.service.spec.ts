@@ -110,21 +110,28 @@ describe('NotificationsService', () => {
     expect(report.deliveries).toEqual([]);
   });
 
-  it('dòng Zalo cũ còn trong hàng đợi: đóng lại, không gửi, không thử lại', async () => {
-    const old = {
-      id: 'n-old',
-      channel: NotificationChannel.ZALO,
-      status: NotificationStatus.PENDING,
-      attemptCount: 0,
-    };
-    (repository as unknown as { find: jest.Mock }).find = jest.fn(() => Promise.resolve([old]));
-    await service.sendDueNotifications();
-    expect(provider.send).not.toHaveBeenCalled();
-    expect(registry.resolve).not.toHaveBeenCalled();
-    expect(repository.save).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'n-old', status: NotificationStatus.FAILED, attemptCount: 5 }),
-    );
-  });
+  it.each([NotificationChannel.ZALO, NotificationChannel.SMS])(
+    'dòng %s cũ còn trong hàng đợi: đóng lại, không gửi, không thử lại',
+    async (channel) => {
+      const old = {
+        id: 'n-old',
+        channel,
+        status: NotificationStatus.PENDING,
+        attemptCount: 0,
+      };
+      (repository as unknown as { find: jest.Mock }).find = jest.fn(() => Promise.resolve([old]));
+      await service.sendDueNotifications();
+      expect(provider.send).not.toHaveBeenCalled();
+      expect(registry.resolve).not.toHaveBeenCalled();
+      expect(repository.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'n-old',
+          status: NotificationStatus.FAILED,
+          attemptCount: 5,
+        }),
+      );
+    },
+  );
 
   it('nhắc lịch tái khám: lời nhắc đúng ngữ cảnh, lên lịch trước giờ hẹn', async () => {
     jest.useFakeTimers().setSystemTime(new Date(2026, 9, 10, 8, 0));

@@ -5,11 +5,13 @@ import { NotificationProvider } from '@/modules/notification/application/ports/n
 import { EmailNotificationProvider } from './email-notification.provider';
 import { LogNotificationProvider } from './log-notification.provider';
 import { PushNotificationProvider } from './push-notification.provider';
-import { SmsNotificationProvider } from './sms-notification.provider';
 
 /**
  * `NOTIFICATION_PROVIDER=log` (mặc định ở dev): MỌI kênh chỉ ghi log, không gọi nhà cung
- * cấp thật - để chạy thử không làm phiền số điện thoại/hộp thư thật của ai.
+ * cấp thật - để chạy thử không làm phiền hộp thư/điện thoại thật của ai.
+ *
+ * Kênh gửi thật chỉ còn EMAIL (Gmail) và PUSH (app). SMS và Zalo đã bỏ: giá trị enum chỉ
+ * còn để đọc dữ liệu cũ.
  *
  * Mọi giá trị khác: mỗi kênh đi qua nhà cung cấp của chính nó. Kênh nào thiếu cấu hình
  * (chưa có SMTP...) thì nhà cung cấp đó trả `success: false` kèm lý do,
@@ -22,7 +24,6 @@ export class NotificationProviderRegistry {
   constructor(
     private readonly configService: ConfigService,
     private readonly logProvider: LogNotificationProvider,
-    private readonly smsProvider: SmsNotificationProvider,
     private readonly emailProvider: EmailNotificationProvider,
     private readonly pushProvider: PushNotificationProvider,
   ) {}
@@ -32,14 +33,14 @@ export class NotificationProviderRegistry {
     return mode === 'log' || !mode;
   }
 
-  /** Kênh Zalo đã ngừng hoàn toàn: không bao giờ được coi là gửi được. */
+  /** Kênh SMS/Zalo đã ngừng hoàn toàn: không bao giờ được coi là gửi được. */
   isConfigured(channel: NotificationChannel): boolean {
-    return channel !== NotificationChannel.ZALO;
+    return !isRetiredChannel(channel);
   }
 
   resolve(channel: NotificationChannel): NotificationProvider {
-    if (channel === NotificationChannel.ZALO) {
-      throw new Error('Kênh Zalo đã ngừng sử dụng');
+    if (isRetiredChannel(channel)) {
+      throw new Error(`Kênh ${channel} đã ngừng sử dụng`);
     }
     if (this.isSimulated()) {
       return this.logProvider;
@@ -50,9 +51,13 @@ export class NotificationProviderRegistry {
         return this.emailProvider;
       case NotificationChannel.PUSH:
         return this.pushProvider;
-      case NotificationChannel.SMS:
       default:
-        return this.smsProvider;
+        throw new Error(`Kênh ${channel} không được hỗ trợ`);
     }
   }
+}
+
+/** SMS và Zalo đã bỏ: chỉ còn gửi qua Gmail (EMAIL) và thông báo app (PUSH). */
+export function isRetiredChannel(channel: NotificationChannel): boolean {
+  return channel === NotificationChannel.SMS || channel === NotificationChannel.ZALO;
 }
