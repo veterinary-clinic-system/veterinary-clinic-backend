@@ -1,3 +1,4 @@
+import { StrongPassword } from '@/shared/common/validation/strong-password.decorator';
 import { Type } from 'class-transformer';
 import {
   IsArray,
@@ -9,7 +10,6 @@ import {
   IsPhoneNumber,
   IsString,
   IsUUID,
-  MinLength,
   ValidateIf,
 } from 'class-validator';
 import { Role } from '@/shared/common/enums/role.enum';
@@ -30,8 +30,7 @@ export class CreateUserDto {
   @IsEmail()
   email?: string;
 
-  @IsString()
-  @MinLength(6)
+  @StrongPassword()
   password: string;
 
   @IsIn([Role.ADMIN, Role.MANAGER, Role.DOCTOR, Role.RECEPTIONIST, Role.PHARMACIST, Role.STAFF], {

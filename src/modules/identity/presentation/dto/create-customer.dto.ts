@@ -1,3 +1,4 @@
+import { StrongPassword } from '@/shared/common/validation/strong-password.decorator';
 import {
   IsDateString,
   IsEmail,
@@ -28,8 +29,7 @@ export class CreateCustomerDto {
   email?: string;
 
   @IsOptional()
-  @IsString({ message: 'Mật khẩu không hợp lệ' })
-  @MinLength(8, { message: 'Mật khẩu phải có ít nhất 8 ký tự' })
+  @StrongPassword()
   password?: string;
 
   @IsOptional()

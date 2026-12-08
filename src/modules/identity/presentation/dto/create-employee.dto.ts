@@ -1,3 +1,4 @@
+import { StrongPassword } from '@/shared/common/validation/strong-password.decorator';
 import { Type } from 'class-transformer';
 import {
   IsDateString,
@@ -18,8 +19,7 @@ export class CreateEmployeeAccountDto {
   @IsEnum(Role)
   role: Role;
 
-  @IsString()
-  @MinLength(8)
+  @StrongPassword()
   password: string;
 }
 

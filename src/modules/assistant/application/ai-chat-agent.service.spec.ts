@@ -564,6 +564,65 @@ describe('AiChatAgentService', () => {
     expect(reply.quickReplies).toEqual(['Đặt lịch tiêm phòng']);
   });
 
+  it('AI không đọc được ảnh: không được vừa nói "đã phân tích ảnh" vừa nói "chưa đọc được ảnh"', async () => {
+    aiProvider.triage.mockResolvedValue({
+      priorityColor: PriorityColor.YELLOW,
+      suspectedGroups: [],
+      extractedKeywords: [],
+      nlpConfidence: 0.6,
+      cvConfidence: null,
+      overallConfidence: 0.6,
+      raw: {
+        triage_result: {
+          reasoning:
+            'Phân loại Khẩn cấp (YELLOW) với xác suất 70%. Triệu chứng nổi bật: Ngứa da dữ dội (nhẹ). Chưa đọc được ảnh/video gửi kèm nên đánh giá chỉ dựa trên mô tả.',
+        },
+        analysis: { media: { images: 1, error: 'vision failed' } },
+      },
+      modelVersion: 'test',
+    });
+
+    const triage = await say('Bé cún nhà em bị mẩn đỏ ở bụng', undefined, null, {
+      images: ['https://cdn.example.net/media/chat-images/a.jpg'],
+    });
+    expect(triage.reply).not.toContain('Em đã phân tích kèm');
+    expect(triage.reply).toContain('chưa phân tích được ảnh');
+    expect(triage.reply).not.toContain('Chưa đọc được ảnh/video gửi kèm');
+    expect(triage.reply).not.toContain('(YELLOW)');
+    expect(triage.reply).not.toContain('Khẩn cấp');
+    expect(triage.reply).not.toContain('(nhẹ)');
+  });
+
+  it('ca RED do xe tông: không gợi ý bệnh nội khoa, có hotline, không lặp câu cảnh báo', async () => {
+    aiProvider.triage.mockResolvedValue({
+      priorityColor: PriorityColor.RED,
+      suspectedGroups: [
+        { name: 'Suy tim sung huyết', confidence: 0.81 },
+        { name: 'Sốt sữa (Hạ canxi máu sau sinh)', confidence: 0.81 },
+      ],
+      extractedKeywords: [],
+      nlpConfidence: 1,
+      cvConfidence: null,
+      overallConfidence: 1,
+      raw: {
+        triage_result: {
+          reasoning:
+            'Phân loại Nguy kịch (RED) với xác suất 100%. Triệu chứng nổi bật: Yếu sức / Suy nhược nặng (nặng).',
+        },
+      },
+      modelVersion: 'test',
+    });
+
+    const triage = await say('Bé cún nhà em bị xe tông, chảy máu nhiều và co giật');
+    expect(triage.triage?.priorityColor).toBe(PriorityColor.RED);
+    expect(triage.triage?.suspectedDiseases).toEqual([]);
+    expect(triage.reply).not.toContain('Suy tim');
+    expect(triage.reply).not.toContain('(RED)');
+    expect(triage.reply).not.toContain('(nặng)');
+    expect(triage.reply).not.toContain('Tình trạng tối khẩn');
+    expect(triage.reply).toContain('chấn thương');
+  });
+
   it('mô tả triệu chứng kèm ảnh: gọi AI với ảnh + loài, rồi "ok" thì vào luồng đặt lịch', async () => {
     aiProvider.triage.mockResolvedValue({
       priorityColor: PriorityColor.YELLOW,
@@ -572,7 +631,10 @@ describe('AiChatAgentService', () => {
       nlpConfidence: 0.6,
       cvConfidence: null,
       overallConfidence: 0.6,
-      raw: { triage_result: { reasoning: 'Nôn nhiều lần kèm bỏ ăn.' } },
+      raw: {
+        triage_result: { reasoning: 'Nôn nhiều lần kèm bỏ ăn.' },
+        analysis: { media: { images: 1, findings: 'Chó nằm bẹp, có vết nôn trên sàn.' } },
+      },
       modelVersion: 'test',
     });
 

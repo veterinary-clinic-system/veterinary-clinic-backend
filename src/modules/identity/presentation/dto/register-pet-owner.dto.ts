@@ -1,3 +1,4 @@
+import { StrongPassword } from '@/shared/common/validation/strong-password.decorator';
 import { Transform } from 'class-transformer';
 import {
   IsEmail,
@@ -15,9 +16,7 @@ export class RegisterPetOwnerDto {
   @Matches(/^0\d{9}$/, { message: 'Số điện thoại phải gồm 10 chữ số và bắt đầu bằng 0' })
   phone: string;
 
-  @IsString({ message: 'Vui lòng nhập mật khẩu' })
-  @MinLength(6, { message: 'Mật khẩu phải có ít nhất 6 ký tự' })
-  @MaxLength(128, { message: 'Mật khẩu không được vượt quá 128 ký tự' })
+  @StrongPassword()
   password: string;
 
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))

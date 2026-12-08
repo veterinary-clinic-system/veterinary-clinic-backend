@@ -7,8 +7,10 @@ import { ExaminationsService } from '@/modules/clinical/application/examinations
 import { PrescriptionStatus } from '@/shared/common/enums/prescription-status.enum';
 import { createUnicodePdfDocument } from '@/shared/pdf/pdf-fonts';
 import {
+  capitalizeFirst,
   formatDoctorSignature,
   formatDosageWithUnit,
+  formatFrequency,
   renderExaminationPdf,
 } from './examination-pdf.builder';
 import { renderExaminationPdf as renderLegacyExaminationPdf } from '@/examinations/examination-pdf.builder';
@@ -70,6 +72,8 @@ function buildVietnameseExamination(): Examination {
           items: [
             {
               dosage: '1/2 viên',
+              quantity: 7,
+              frequency: '2',
               durationDays: 7,
               instructions: 'Đơn thuốc uống sáng/tối sau ăn',
               medication: {
@@ -194,7 +198,7 @@ describe('renderExaminationPdf (BUG-03 & R2-08 Vietnamese Unicode PDF)', () => {
       'Ghi chú của bác sĩ',
       'Tái khám sau 7 ngày, giữ tai khô ráo và tránh tắm nước lạnh.',
       'Đơn thuốc',
-      'Kháng sinh Amoxicillin 250mg - Liều dùng: 1/2 viên, Thời gian: 7 ngày',
+      'Kháng sinh Amoxicillin 250mg - SL: 7 viên, Liều/lần: 1/2 viên, 2 lần/ngày, Thời gian: 7 ngày',
       'Đơn thuốc uống sáng/tối sau ăn',
       'Xét nghiệm',
       'Soi kính hiển vi dịch tai - Trạng thái: Hoàn tất',
@@ -415,5 +419,18 @@ describe('renderExaminationPdf (BUG-03 & R2-08 Vietnamese Unicode PDF)', () => {
     ).text.replace(/\s+/g, ' ');
 
     expect(legacyPlainText).toContain('BS. Nguyễn Văn B');
+  });
+});
+
+describe('examination PDF text helpers', () => {
+  it('viết hoa chữ cái đầu của chẩn đoán', () => {
+    expect(capitalizeFirst('rối loạn tiêu hoá cấp')).toBe('Rối loạn tiêu hoá cấp');
+    expect(capitalizeFirst('Viêm da')).toBe('Viêm da');
+  });
+
+  it('ghi rõ số lần dùng mỗi ngày', () => {
+    expect(formatFrequency('3')).toBe('3 lần/ngày');
+    expect(formatFrequency('sáng/tối')).toBe('Số lần: sáng/tối');
+    expect(formatFrequency('')).toBeNull();
   });
 });

@@ -1,10 +1,10 @@
-import { IsString, MinLength } from 'class-validator';
+import { IsString } from 'class-validator';
+import { StrongPassword } from '@/shared/common/validation/strong-password.decorator';
 
 export class UpdatePasswordDto {
   @IsString()
   currentPassword: string;
 
-  @IsString()
-  @MinLength(6)
+  @StrongPassword()
   newPassword: string;
 }

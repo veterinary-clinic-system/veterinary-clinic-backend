@@ -393,16 +393,23 @@ export class AppointmentsService {
       paidAmount: string | number;
       paymentMethods: string[] | null;
       lastPaidAt: Date | string | null;
+      refundedAmount: string | number | null;
+      lastRefundedAt: Date | string | null;
     }> = await this.dataSource.query(
       `
       SELECT
         p.invoice_id AS "invoiceId",
-        COALESCE(SUM(p.amount), 0)::bigint AS "paidAmount",
-        ARRAY_REMOVE(ARRAY_AGG(DISTINCT p.method::text), NULL) AS "paymentMethods",
-        MAX(p.paid_at) AS "lastPaidAt"
+        COALESCE(SUM(p.amount) FILTER (WHERE p.status = 'SUCCESS'), 0)::bigint AS "paidAmount",
+        ARRAY_REMOVE(
+          ARRAY_AGG(DISTINCT p.method::text) FILTER (WHERE p.status = 'SUCCESS'),
+          NULL
+        ) AS "paymentMethods",
+        MAX(p.paid_at) FILTER (WHERE p.status = 'SUCCESS') AS "lastPaidAt",
+        COALESCE(SUM(ABS(p.amount)) FILTER (WHERE p.status = 'REFUNDED'), 0)::bigint AS "refundedAmount",
+        MAX(p.paid_at) FILTER (WHERE p.status = 'REFUNDED') AS "lastRefundedAt"
       FROM payments p
       WHERE p.invoice_id = ANY($1::uuid[])
-        AND p.status = 'SUCCESS'
+        AND p.status IN ('SUCCESS', 'REFUNDED')
         AND p.deleted_at IS NULL
       GROUP BY p.invoice_id
       `,
@@ -446,6 +453,8 @@ export class AppointmentsService {
         remainingAmount,
         paid: Boolean(invoice.paid),
         paidAt,
+        refundedAmount: Number(agg?.refundedAmount ?? 0),
+        refundedAt: agg?.lastRefundedAt ? new Date(agg.lastRefundedAt) : null,
       };
       appointment.paymentSummary = summary;
     }

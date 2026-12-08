@@ -126,6 +126,8 @@ describe('AppointmentsService paymentSummary (FIX-11)', () => {
       remainingAmount: 0,
       paid: true,
       paidAt,
+      refundedAmount: 0,
+      refundedAt: null,
     });
     expect(list[1].paymentSummary).toEqual({
       invoiceId: 'inv-2',
@@ -138,6 +140,8 @@ describe('AppointmentsService paymentSummary (FIX-11)', () => {
       remainingAmount: 300_000,
       paid: false,
       paidAt: new Date('2026-12-01T10:00:00.000Z'),
+      refundedAmount: 0,
+      refundedAt: null,
     });
     expect(list[2].paymentSummary).toBeNull();
   });
@@ -178,6 +182,8 @@ describe('AppointmentsService paymentSummary (FIX-11)', () => {
       remainingAmount: 0,
       paid: false,
       paidAt: null,
+      refundedAmount: 0,
+      refundedAt: null,
     });
   });
 });

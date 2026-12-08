@@ -1,3 +1,4 @@
+import { StrongPassword } from '@/shared/common/validation/strong-password.decorator';
 import { IsString, Matches, MinLength } from 'class-validator';
 
 export class ForgotPasswordDto {
@@ -15,7 +16,6 @@ export class ResetPasswordDto {
   @Matches(/^\s*\d{6}\s*$/, { message: 'Mã xác nhận gồm 6 chữ số' })
   code: string;
 
-  @IsString()
-  @MinLength(6, { message: 'Mật khẩu mới phải có ít nhất 6 ký tự' })
+  @StrongPassword()
   newPassword: string;
 }

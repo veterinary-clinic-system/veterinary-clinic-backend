@@ -199,6 +199,19 @@ describe('chat-language', () => {
       expect(intents.scheduleLookup).toBe(false);
     });
 
+    it('"muốn đưa bé đi tiêm phòng" là đặt lịch tiêm, không phải tra cứu', () => {
+      for (const text of [
+        'Tôi muốn đưa bé nhà tôi đi tiêm phòng định kỳ',
+        'Mình muốn cho bé đi tiêm vắc-xin',
+        'Em định đưa bé tới tiêm phòng tuần sau',
+      ]) {
+        const intents = detectIntents(text);
+        expect(intents.booking).toBe(true);
+        expect(intents.scheduleLookup).toBe(false);
+        expect(intents.vaccineInfo).toBe(false);
+      }
+    });
+
     it('tra cứu lịch tiêm / tái khám của bé', () => {
       expect(
         detectIntents('Bé nhà em có lịch tiêm vắc-xin định kỳ nào sắp tới không?').scheduleLookup,

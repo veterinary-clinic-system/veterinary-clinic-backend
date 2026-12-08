@@ -377,14 +377,22 @@ export class AiChatAgentService {
         const safety = keywordSafetyNet(result, draft.symptoms);
         const media = mediaAnalysis(result);
         const unsupportedSpecies = this.unsupportedSpeciesName(draft, ctx, symptomMessage);
+        // Chỉ nói "đã phân tích ảnh" khi mô hình thị giác THỰC SỰ trả về ghi nhận.
+        const mediaRead = sawMedia && !!media.findings;
+        // Ca chấn thương do tai nạn: ma trận bệnh nội khoa không áp dụng (từng gợi ý "suy tim",
+        // "sốt sữa" cho chó bị xe tông) - không liệt kê bệnh tham khảo.
+        const trauma = isTraumaCase(draft.symptoms);
         draft.priorityColor = safety.priorityColor;
         triage = {
           priorityColor: safety.priorityColor,
-          reasoning: [triageReasoning(result), safety.note].filter(Boolean).join(' ') || null,
+          reasoning:
+            [triageReasoning(result), safety.note, trauma ? TRAUMA_NOTE : null]
+              .filter(Boolean)
+              .join(' ') || null,
           // Ma trận bệnh của AI chỉ có chó/mèo/thỏ/hamster - không gợi ý bệnh cho loài khác.
-          suspectedDiseases: unsupportedSpecies ? [] : result.suspectedGroups.slice(0, 3),
-          analyzedImages: sawMedia ? (draft.photoUrls?.length ?? 0) : 0,
-          analyzedVideos: sawMedia ? (draft.videoUrls?.length ?? 0) : 0,
+          suspectedDiseases: unsupportedSpecies || trauma ? [] : result.suspectedGroups.slice(0, 3),
+          analyzedImages: mediaRead ? (draft.photoUrls?.length ?? 0) : 0,
+          analyzedVideos: mediaRead ? (draft.videoUrls?.length ?? 0) : 0,
           mediaFindings: sawMedia ? media.findings : null,
           mediaUnusable: sawMedia && media.unusable,
           unsupportedSpecies,
@@ -424,12 +432,18 @@ export class AiChatAgentService {
       const red = triage?.priorityColor === PriorityColor.RED;
       const routine = triage?.priorityColor === PriorityColor.GREEN;
       if (red) {
+        // Lời khuyên "đưa bé tới ngay / gọi hotline" đã nằm trong phần đánh giá - ở đây chỉ
+        // đưa số hotline thật của từng chi nhánh, không lặp lại câu cảnh báo.
+        const hotlines = ctx.branches
+          .filter((b) => b.phone)
+          .map((b) => `- ${b.branchName}: **${b.phone}**`)
+          .join('\n');
         return respond({
           intent: 'TRIAGE',
           reply:
             `${assessment}\n\n` +
             (clinicInfo ? `${clinicInfo}\n\n` : '') +
-            '🚨 Tình trạng tối khẩn — vui lòng đưa bé đến phòng khám gần nhất NGAY hoặc gọi hotline chi nhánh, không chờ đặt lịch.',
+            (hotlines ? `📞 **Hotline cấp cứu các chi nhánh:**\n${hotlines}` : ''),
           quickReplies: ['Danh sách chi nhánh', 'Hỏi vấn đề khác'],
           suggestBooking: false,
           triage,
@@ -1610,9 +1624,41 @@ function formatSlot(date: Date): string {
 function triageReasoning(result: AiTriageResult): string | null {
   const triage = (result.raw as { triage_result?: { reasoning?: unknown } } | undefined)
     ?.triage_result;
-  return typeof triage?.reasoning === 'string' && triage.reasoning.trim()
-    ? triage.reasoning.trim()
-    : null;
+  return typeof triage?.reasoning === 'string' ? cleanTriageReasoning(triage.reasoning) : null;
+}
+
+const TRAUMA_NOTE =
+  'Đây là ca chấn thương do tai nạn nên cần bác sĩ khám và cầm máu trực tiếp; AI không gợi ý bệnh nội khoa cho trường hợp này.';
+
+/** Tai nạn / chấn thương cơ học (xe tông, ngã cao, bị cắn...) - không phải bệnh nội khoa. */
+export function isTraumaCase(text: string | undefined | null): boolean {
+  if (!text) return false;
+  const plain = stripDiacritics(text);
+  return /\b(xe (tong|dam|can|keo|chet)|bi (xe|tong|dam|can|danh|dap|keo cua|ket)|tai nan|nga (tu|lau|cau thang|tren cao|xuong)|roi (tu|lau|xuong)|te (tu|lau|xuong)|bi (cho|meo) can|gay (chan|xuong)|vet thuong ho|chan thuong)\b/.test(
+    plain,
+  );
+}
+
+/**
+ * Làm sạch nhận định của AI trước khi gửi khách:
+ * - bỏ câu mở đầu "Phân loại <mức> (RED) với xác suất 94%." - mức ưu tiên đã có ở dòng riêng
+ *   (và lưới an toàn có thể đã đổi màu, khiến nhãn trong câu này mâu thuẫn với badge);
+ * - bỏ mã màu tiếng Anh còn sót "(RED)", "(YELLOW)"...;
+ * - bỏ ghi chú "chưa đọc được ảnh" của AI (đã có câu báo riêng, tránh 2 câu mâu thuẫn);
+ * - bỏ nhãn cường độ nội bộ "(nhẹ)/(vừa)/(nặng)" sau tên triệu chứng: dễ trùng ("Suy nhược
+ *   nặng (nặng)") hoặc mâu thuẫn ("Ngứa da dữ dội (nhẹ)") với chính tên triệu chứng.
+ */
+export function cleanTriageReasoning(raw: string): string | null {
+  let text = raw.replace(/\s+/g, ' ').trim();
+  text = text.replace(/^Phân loại\s[^.]*?(\((RED|ORANGE|YELLOW|BLUE|GREEN)\))?[^.]*\.\s*/u, '');
+  text = text.replace(/\s*\((RED|ORANGE|YELLOW|BLUE|GREEN)\)/g, '');
+  text = text.replace(
+    /\s*Chưa đọc được ảnh\/video gửi kèm nên đánh giá chỉ dựa trên mô tả\.?/u,
+    '',
+  );
+  text = text.replace(/\s*\((nhẹ|vừa|nặng)\)/gu, '');
+  text = text.replace(/Triệu chứng nổi bật:/u, 'Dấu hiệu nổi bật:').trim();
+  return text || null;
 }
 
 function hasTriageContext(draft: BookingDraft): boolean {

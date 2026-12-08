@@ -778,13 +778,22 @@ export function detectIntents(raw: string): MessageIntents {
     'dat ho',
     'dat luon',
   ]);
+  // "Tôi muốn đưa bé đi tiêm phòng định kỳ" / "cho bé đi tiêm" là ý định ĐẶT LỊCH tiêm,
+  // không phải tra cứu lịch sử tiêm (vốn đòi đăng nhập).
+  const vaccineVisit =
+    vaccineTopic &&
+    (/\b(dua|dan|cho)\b[^?]{0,30}\bdi tiem\b/.test(plain) ||
+      (!infoQualifier &&
+        /\b(muon|can|dinh|se|xin)\b/.test(plain) &&
+        /\b(dua|dan|cho)\b[^?]{0,30}\btiem\b/.test(plain)));
   // "đặt lịch tái khám/tiêm cho bé" là ĐẶT LỊCH, không phải tra cứu lịch.
-  const vaccineInfo = !bookingPhrase && vaccineTopic && infoQualifier;
+  const vaccineInfo = !bookingPhrase && !vaccineVisit && vaccineTopic && infoQualifier;
   const scheduleLookup =
     !bookingPhrase &&
+    !vaccineVisit &&
     !vaccineInfo &&
     (((vaccineTopic || appointmentTopic) && ownQualifier) || followUpTopic);
-  const booking = bookingPhrase;
+  const booking = bookingPhrase || vaccineVisit;
 
   const symptomHit =
     hasAnyWord(t, SYMPTOM_WORDS) || (unaccented && hasAnyWord(plain, PLAIN_SYMPTOM_WORDS));

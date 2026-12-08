@@ -54,6 +54,21 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** "rối loạn tiêu hoá cấp" -> "Rối loạn tiêu hoá cấp" (chỉ viết hoa chữ cái đầu). */
+export function capitalizeFirst(value: string): string {
+  return value.replace(
+    /^(\s*)(\p{Ll})/u,
+    (_m, space: string, ch: string) => space + ch.toUpperCase(),
+  );
+}
+
+/** Số lần dùng mỗi ngày: "2" -> "2 lần/ngày"; chữ tự do giữ nguyên; trống -> null. */
+export function formatFrequency(frequency?: string | null): string | null {
+  const value = normalizePdfInlineText(frequency);
+  if (!value) return null;
+  return /^\d+$/.test(value) ? `${value} lần/ngày` : `Số lần: ${value}`;
+}
+
 export function formatDosageWithUnit(dosage?: string | null, unit?: string | null): string {
   const normalizedDosage = normalizePdfInlineText(dosage);
   if (!normalizedDosage) {
@@ -99,7 +114,7 @@ export function renderExaminationPdf(
     .font(PDF_FONT_BOLD)
     .fontSize(18)
     .text(normalizePdfInlineText(branch?.branchName, 'Phòng khám thú y'), { align: 'center' });
-  doc.font(PDF_FONT_BOLD).fontSize(10).text('PHIẾU KHÁM BỆNH & ĐƠN THUỐC', { align: 'center' });
+  // Địa chỉ thuộc về phòng khám: đặt ngay dưới tên phòng khám, rồi mới tới tiêu đề phiếu.
   const branchAddress = normalizePdfInlineText(branch?.address);
   if (branchAddress) {
     doc.font(PDF_FONT_REGULAR).fontSize(9).fillColor('gray').text(branchAddress, {
@@ -107,6 +122,8 @@ export function renderExaminationPdf(
     });
   }
   doc.fillColor('black');
+  doc.moveDown(0.6);
+  doc.font(PDF_FONT_BOLD).fontSize(12).text('PHIẾU KHÁM BỆNH & ĐƠN THUỐC', { align: 'center' });
   doc.moveDown(1.5);
 
   doc.font(PDF_FONT_REGULAR).fontSize(11);
@@ -137,7 +154,7 @@ export function renderExaminationPdf(
     diagnoses.forEach((diagnosis, index) => {
       const primary = diagnosis.isPrimary ? ' [Chẩn đoán chính]' : '';
       const severityLabel = DIAGNOSIS_SEVERITY_LABELS[diagnosis.severity] ?? diagnosis.severity;
-      let line = `${index + 1}. ${normalizePdfText(diagnosis.diagnosisText, '-')} - Mức độ: ${severityLabel}${primary}`;
+      let line = `${index + 1}. ${capitalizeFirst(normalizePdfText(diagnosis.diagnosisText, '-'))} - Mức độ: ${severityLabel}${primary}`;
       const diagnosisNotes = normalizePdfText(diagnosis.notes);
       if (diagnosisNotes) {
         line += `, Ghi chú: ${diagnosisNotes}`;
@@ -145,7 +162,7 @@ export function renderExaminationPdf(
       doc.text(line);
     });
   } else {
-    doc.text(normalizePdfText(examination.diagnosisText, '-'));
+    doc.text(capitalizeFirst(normalizePdfText(examination.diagnosisText, '-')));
     if (examination.diseaseGroups?.length) {
       doc.text(
         `Nhóm bệnh: ${examination.diseaseGroups.map((group) => normalizePdfInlineText(group)).join(', ')}`,
@@ -190,7 +207,17 @@ export function renderExaminationPdf(
     prescriptionItems.forEach((item, index) => {
       const name = normalizePdfInlineText(item.medication?.item?.itemName, 'Thuốc');
       const dosage = formatDosageWithUnit(item.dosage, item.medication?.unit);
-      let line = `${index + 1}. ${name} - Liều dùng: ${dosage}, Thời gian: ${item.durationDays} ngày`;
+      const frequency = formatFrequency(item.frequency);
+      const unit = normalizePdfInlineText(item.medication?.unit);
+      const quantity =
+        typeof item.quantity === 'number' && item.quantity > 0
+          ? `SL: ${item.quantity}${unit ? ` ${unit}` : ''}, `
+          : '';
+      let line =
+        `${index + 1}. ${name} - ${quantity}` +
+        `Liều/lần: ${dosage}` +
+        (frequency ? `, ${frequency}` : '') +
+        `, Thời gian: ${item.durationDays} ngày`;
       const instructions = normalizePdfText(item.instructions);
       if (instructions) {
         line += `, Cách dùng: ${instructions}`;

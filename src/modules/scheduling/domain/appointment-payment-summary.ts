@@ -12,4 +12,8 @@ export interface AppointmentPaymentSummary {
   remainingAmount: number;
   paid: boolean;
   paidAt: Date | null;
+  /** Tổng tiền đã hoàn (số dương), 0 nếu chưa hoàn. */
+  refundedAmount: number;
+  /** Thời điểm hoàn tiền gần nhất, null nếu chưa hoàn. */
+  refundedAt: Date | null;
 }
