@@ -4,7 +4,6 @@ import { NotificationChannel } from '@/common/enums/notification.enum';
 import { NotificationProvider } from './notification-provider.interface';
 import { LogNotificationProvider } from './log-notification.provider';
 import { SmsNotificationProvider } from './sms-notification.provider';
-import { ZaloNotificationProvider } from './zalo-notification.provider';
 
 /**
  * Resolves a channel to its provider. `NOTIFICATION_PROVIDER=log` (the default) routes
@@ -17,16 +16,17 @@ export class NotificationProviderRegistry {
     private readonly configService: ConfigService,
     private readonly logProvider: LogNotificationProvider,
     private readonly smsProvider: SmsNotificationProvider,
-    private readonly zaloProvider: ZaloNotificationProvider,
   ) {}
 
-  resolve(channel: NotificationChannel): NotificationProvider {
+  // Kênh Zalo đã ngừng sử dụng: mọi kênh còn lại của module cũ đi qua SMS.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  resolve(_channel: NotificationChannel): NotificationProvider {
     const mode = this.configService.get<string>('notification.provider');
 
     if (mode === 'log' || !mode) {
       return this.logProvider;
     }
 
-    return channel === NotificationChannel.ZALO ? this.zaloProvider : this.smsProvider;
+    return this.smsProvider;
   }
 }

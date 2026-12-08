@@ -15,7 +15,7 @@ export enum OwnerNotificationType {
 /**
  * Hộp thông báo của chủ nuôi: mỗi thông báo gửi tới khách (xác nhận/nhắc lịch, nhắc tiêm)
  * để lại một dòng ở đây, xem lại được sau khi push đã trôi. Một thông báo đi qua nhiều
- * kênh (Zalo, Gmail, push) vẫn chỉ là một dòng nhờ `dedupe_key`.
+ * kênh (Gmail, push) vẫn chỉ là một dòng nhờ `dedupe_key`.
  */
 @Entity({ name: 'owner_notifications' })
 @Index('idx_owner_notif_recipient_created', ['recipientUserId', 'createdAt'])

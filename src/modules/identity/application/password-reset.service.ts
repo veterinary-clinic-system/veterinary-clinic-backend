@@ -35,7 +35,7 @@ export interface ForgotPasswordResult {
 }
 
 /**
- * Quên mật khẩu cho CHỦ NUÔI: mã 6 số gửi qua Zalo (theo SĐT) và Gmail (nếu có). Nhân viên
+ * Quên mật khẩu cho CHỦ NUÔI: mã 6 số gửi qua Gmail đã đăng ký (nếu có). Nhân viên
  * do quản trị viên đặt lại mật khẩu, không đi đường này.
  *
  * Hồ sơ khách vãng lai (chưa có mật khẩu) cũng dùng được: nhận mã qua chính SĐT đó là

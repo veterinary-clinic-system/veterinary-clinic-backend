@@ -10,7 +10,7 @@ import {
 /**
  * Not in diagram.jpg - the persisted log behind the NotificationProvider abstraction in
  * prompt.md Section 5.3. Every reminder/update attempt gets a row here regardless of
- * which provider (log/SMS/Zalo) actually sent it, so delivery can be audited and the
+ * which provider (log/SMS/Email) actually sent it, so delivery can be audited and the
  * "log" provider has somewhere real to write to instead of only stdout.
  */
 @Entity({ name: 'notifications' })

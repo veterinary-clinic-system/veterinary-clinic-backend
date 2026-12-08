@@ -3,7 +3,7 @@ import { BaseEntity } from '@/shared/database/base.entity';
 import { User } from './user.entity';
 
 /**
- * Mã khôi phục mật khẩu (6 chữ số) gửi qua Zalo/Gmail. Chỉ lưu bản băm; mã hết hạn sau
+ * Mã khôi phục mật khẩu (6 chữ số) gửi qua Gmail. Chỉ lưu bản băm; mã hết hạn sau
  * vài phút, bị khoá sau số lần nhập sai cho phép, và dùng được đúng một lần.
  */
 @Entity({ name: 'password_reset_codes' })

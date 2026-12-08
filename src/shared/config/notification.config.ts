@@ -8,12 +8,6 @@ export default registerAs('notification', () => ({
     apiSecret: process.env.SMS_API_SECRET,
     senderId: process.env.SMS_SENDER_ID ?? 'VetClinic',
   },
-  zalo: {
-    oaAccessToken: process.env.ZALO_OA_ACCESS_TOKEN,
-    oaId: process.env.ZALO_OA_ID,
-    znsTemplateId: process.env.ZALO_ZNS_TEMPLATE_ID,
-  },
-
   email: {
     host: process.env.SMTP_HOST,
     port: parseInt(process.env.SMTP_PORT ?? '587', 10),

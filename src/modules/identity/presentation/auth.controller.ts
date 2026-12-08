@@ -44,7 +44,7 @@ export class AuthController {
     return this.authService.refresh(dto.refreshToken);
   }
 
-  /** Gửi mã khôi phục qua Zalo/Gmail. Luôn trả cùng một kết quả dù SĐT có tài khoản hay không. */
+  /** Gửi mã khôi phục qua Gmail. Luôn trả cùng một kết quả dù SĐT có tài khoản hay không. */
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('password/forgot')

@@ -45,12 +45,9 @@ describe('NotificationsService', () => {
     sent.length = 0;
   });
 
-  it('kênh khách hàng: Zalo luôn có, Gmail khi có email', () => {
-    expect(customerChannels(null)).toEqual([NotificationChannel.ZALO]);
-    expect(customerChannels('a@b.vn')).toEqual([
-      NotificationChannel.ZALO,
-      NotificationChannel.EMAIL,
-    ]);
+  it('kênh khách hàng: đã bỏ Zalo - chỉ Gmail khi có email', () => {
+    expect(customerChannels(null)).toEqual([]);
+    expect(customerChannels('a@b.vn')).toEqual([NotificationChannel.EMAIL]);
   });
 
   it('thêm kênh PUSH khi chủ nuôi có máy đã đăng ký, kèm đường dẫn mở lịch hẹn', async () => {
@@ -64,7 +61,6 @@ describe('NotificationsService', () => {
     });
 
     expect(repository.create.mock.calls.map(([n]) => n.channel)).toEqual([
-      NotificationChannel.ZALO,
       NotificationChannel.PUSH,
     ]);
     const pushed = provider.send.mock.calls.find(([m]) => m.channel === NotificationChannel.PUSH);
@@ -72,6 +68,7 @@ describe('NotificationsService', () => {
   });
 
   it('xác nhận lịch: mỗi kênh một dòng, báo cáo đúng trạng thái từng kênh', async () => {
+    push.hasDevicesForPhone.mockResolvedValueOnce(true);
     const report = await service.confirmAppointment({
       appointment,
       recipientPhone: '0912345678',
@@ -86,40 +83,47 @@ describe('NotificationsService', () => {
       NotificationType.APPOINTMENT_CONFIRMED,
       NotificationType.APPOINTMENT_CONFIRMED,
     ]);
-    expect(sent[0].channel).toBe(NotificationChannel.ZALO);
+    expect(sent[0].channel).toBe(NotificationChannel.EMAIL);
     expect(report.deliveries).toEqual([
-      {
-        channel: NotificationChannel.ZALO,
-        recipient: '0912345678',
-        status: NotificationStatus.SENT,
-        error: null,
-      },
       {
         channel: NotificationChannel.EMAIL,
         recipient: 'an@gmail.com',
         status: NotificationStatus.FAILED,
         error: 'SMTP_HOST chưa được cấu hình',
       },
+      expect.objectContaining({
+        channel: NotificationChannel.PUSH,
+        status: NotificationStatus.SENT,
+      }),
     ]);
   });
 
-  it('Zalo chưa cấu hình: không tạo dòng Zalo, không báo khách "sẽ thử lại"', async () => {
-    registry.isConfigured.mockImplementation(
-      (channel: NotificationChannel) => channel !== NotificationChannel.ZALO,
-    );
+  it('không có email và chưa cài app: không tạo dòng thông báo nào (không còn Zalo)', async () => {
     const report = await service.confirmAppointment({
       appointment,
       recipientPhone: '0912345678',
-      recipientEmail: 'an@gmail.com',
+      recipientEmail: null,
       petName: 'Milu',
       branchName: 'Quận 7',
     });
-    registry.isConfigured.mockImplementation(() => true);
+    expect(repository.create).not.toHaveBeenCalled();
+    expect(report.deliveries).toEqual([]);
+  });
 
-    expect(repository.create.mock.calls.map(([n]) => n.channel)).toEqual([
-      NotificationChannel.EMAIL,
-    ]);
-    expect(report.deliveries.map((d) => d.channel)).toEqual([NotificationChannel.EMAIL]);
+  it('dòng Zalo cũ còn trong hàng đợi: đóng lại, không gửi, không thử lại', async () => {
+    const old = {
+      id: 'n-old',
+      channel: NotificationChannel.ZALO,
+      status: NotificationStatus.PENDING,
+      attemptCount: 0,
+    };
+    (repository as unknown as { find: jest.Mock }).find = jest.fn(() => Promise.resolve([old]));
+    await service.sendDueNotifications();
+    expect(provider.send).not.toHaveBeenCalled();
+    expect(registry.resolve).not.toHaveBeenCalled();
+    expect(repository.save).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'n-old', status: NotificationStatus.FAILED, attemptCount: 5 }),
+    );
   });
 
   it('nhắc lịch tái khám: lời nhắc đúng ngữ cảnh, lên lịch trước giờ hẹn', async () => {
@@ -127,7 +131,7 @@ describe('NotificationsService', () => {
     const rows = await service.scheduleAppointmentReminder({
       appointment,
       recipientPhone: '0912345678',
-      recipientEmail: null,
+      recipientEmail: 'an@gmail.com',
       petName: 'Milu',
       isFollowUp: true,
     });
@@ -143,6 +147,7 @@ describe('NotificationsService', () => {
     const rows = await service.scheduleAppointmentReminder({
       appointment,
       recipientPhone: '0912345678',
+      recipientEmail: 'an@gmail.com',
       petName: 'Milu',
     });
     expect(rows[0].scheduledFor).toEqual(new Date(2026, 9, 16, 7, 0));
@@ -168,7 +173,7 @@ describe('NotificationsService', () => {
     );
   });
 
-  it('nhắc lịch tiêm gửi thẳng qua Zalo + Gmail', async () => {
+  it('nhắc lịch tiêm gửi thẳng qua Gmail', async () => {
     const report = await service.sendVaccinationReminder({
       petName: 'Milu',
       vaccineName: 'Vắc-xin dại',
@@ -176,14 +181,12 @@ describe('NotificationsService', () => {
       recipientPhone: '0912345678',
       recipientEmail: 'an@gmail.com',
     });
-    expect(report.deliveries.map((d) => d.channel)).toEqual([
-      NotificationChannel.ZALO,
-      NotificationChannel.EMAIL,
-    ]);
+    expect(report.deliveries.map((d) => d.channel)).toEqual([NotificationChannel.EMAIL]);
     expect(repository.save).not.toHaveBeenCalled();
   });
 
   it('hộp thông báo: mọi kênh của cùng một thông báo dùng chung một dedupe key', async () => {
+    push.hasDevicesForPhone.mockResolvedValueOnce(true);
     await service.confirmAppointment({
       appointment,
       recipientPhone: '0912345678',
@@ -207,7 +210,7 @@ describe('NotificationsService', () => {
     ]);
   });
 
-  it('tin tài khoản (mã khôi phục) gửi qua Zalo + Gmail, không qua push', async () => {
+  it('tin tài khoản (mã khôi phục) gửi qua Gmail, không qua push', async () => {
     push.hasDevicesForPhone.mockResolvedValue(true);
     const report = await service.sendAccountMessage({
       recipientPhone: '0912345678',
@@ -217,10 +220,7 @@ describe('NotificationsService', () => {
     });
     push.hasDevicesForPhone.mockResolvedValue(false);
 
-    expect(report.deliveries.map((d) => d.channel)).toEqual([
-      NotificationChannel.ZALO,
-      NotificationChannel.EMAIL,
-    ]);
+    expect(report.deliveries.map((d) => d.channel)).toEqual([NotificationChannel.EMAIL]);
     expect(repository.save).not.toHaveBeenCalled();
     expect(inbox.record).not.toHaveBeenCalled();
   });

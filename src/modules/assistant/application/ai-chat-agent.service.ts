@@ -188,7 +188,7 @@ const FIELD_QUESTIONS: Record<string, string> = {
   branch: 'Bạn muốn khám ở **chi nhánh** nào?',
   date: 'Bạn muốn đưa bé tới **ngày nào**?',
   time: 'Khoảng **mấy giờ** hoặc buổi nào (sáng/chiều)?',
-  phone: 'Cho em xin **số điện thoại** để phòng khám liên hệ và gửi xác nhận qua **Zalo**',
+  phone: 'Cho em xin **số điện thoại** để phòng khám liên hệ xác nhận lịch hẹn',
   ownerName: 'Cho em xin **họ tên** của bạn',
 };
 
@@ -481,7 +481,7 @@ export class AiChatAgentService {
           '1. **Đánh giá sơ bộ sức khoẻ** của bé qua mô tả, ảnh hoặc video triệu chứng.\n' +
           '2. **Đặt lịch khám tự động** - em sẽ hỏi những gì còn thiếu.\n' +
           '3. **Tra cứu lịch tiêm phòng và lịch tái khám** của bé (khi bạn đã đăng nhập).\n\n' +
-          'Lịch hẹn, lịch tiêm và lịch tái khám đều được nhắc qua **Zalo** và **Gmail**.',
+          'Lịch hẹn, lịch tiêm và lịch tái khám đều được nhắc qua **Gmail** và **thông báo trên app**.',
         quickReplies: ['Đặt lịch khám', 'Lịch tiêm phòng của bé'],
       });
     }
@@ -1511,7 +1511,7 @@ export class AiChatAgentService {
         reply:
           'Dạ để bảo vệ thông tin của bé, em chỉ tra cứu được **lịch tiêm phòng** và **lịch tái khám** ' +
           'khi bạn đã **đăng nhập** tài khoản chủ nuôi. Bạn đăng nhập rồi hỏi lại em nhé!\n\n' +
-          'Dù chưa đăng nhập, phòng khám vẫn tự nhắc lịch tiêm và lịch tái khám qua **Zalo/Gmail** theo số điện thoại bạn đã đăng ký.',
+          'Dù chưa đăng nhập, phòng khám vẫn tự nhắc lịch tiêm và lịch tái khám qua **Gmail** (nếu hồ sơ có email).',
       };
     }
 
@@ -1589,7 +1589,10 @@ export class AiChatAgentService {
         );
       }
     }
-    lines.push('', 'Phòng khám sẽ nhắc trước qua **Zalo** và **Gmail** (nếu hồ sơ có email).');
+    lines.push(
+      '',
+      'Phòng khám sẽ nhắc trước qua **Gmail** (nếu hồ sơ có email) và **thông báo trên app**.',
+    );
 
     const due = vaccinations.some(
       (v) => v.overdue || v.nextDueDate <= format(addMinutes(now, 60 * 24 * 14), 'yyyy-MM-dd'),
@@ -1780,16 +1783,11 @@ function buildAssessment(triage: ChatTriage | undefined, hasMedia: boolean): str
 
 function describeDeliveries(report: DeliveryReport | null | undefined): string {
   if (!report || report.deliveries.length === 0) {
-    return '⚠️ Em chưa gửi được tin xác nhận - lễ tân sẽ liên hệ lại với bạn.\n';
+    // Không có email và chưa cài app: không có kênh nào để gửi tin, lễ tân gọi xác nhận.
+    return '📞 Lễ tân sẽ gọi điện xác nhận lịch hẹn với bạn. Bạn có thể bổ sung email để nhận xác nhận qua Gmail.\n';
   }
   const label = (channel: string) =>
-    channel === 'EMAIL'
-      ? 'Gmail'
-      : channel === 'ZALO'
-        ? 'Zalo'
-        : channel === 'PUSH'
-          ? 'thông báo trên app'
-          : channel;
+    channel === 'EMAIL' ? 'Gmail' : channel === 'PUSH' ? 'thông báo trên app' : channel;
   // "A", "A và B", "A, B và C" - không lặp "và".
   const joinVi = (items: string[]) =>
     items.length <= 1
@@ -1830,7 +1828,7 @@ function vaccineGuide(speciesPrefix: string | undefined): string {
   return (
     `Dạ lịch tiêm phòng cơ bản như sau:\n\n${body}\n\n` +
     'Lịch cụ thể tuỳ thể trạng và loại vắc-xin - bác sĩ sẽ tư vấn khi khám. Sau mỗi mũi, phòng khám ' +
-    'tự **nhắc lịch mũi kế tiếp qua Zalo/Gmail**. Bạn muốn em đặt lịch tiêm cho bé không ạ?'
+    'tự **nhắc lịch mũi kế tiếp qua Gmail và thông báo trên app**. Bạn muốn em đặt lịch tiêm cho bé không ạ?'
   );
 }
 

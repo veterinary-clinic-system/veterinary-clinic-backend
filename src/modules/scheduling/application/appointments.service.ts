@@ -123,7 +123,7 @@ export class AppointmentsService {
   }
 
   /**
-   * Như `createBooking`, kèm kết quả gửi tin xác nhận (Zalo/Gmail) - trợ lý AI cần nó để
+   * Như `createBooking`, kèm kết quả gửi tin xác nhận (Gmail/app) - trợ lý AI cần nó để
    * nói thật với khách là tin đã tới kênh nào, thay vì đoán theo việc khách có email hay
    * không.
    */
@@ -1008,7 +1008,7 @@ export class AppointmentsService {
     const created = await this.findOne(appointment.id);
     const owner = created.pet.owner;
 
-    // Lịch tái khám do bác sĩ/lễ tân đặt: khách cần biết NGAY (Zalo + Gmail) và được nhắc
+    // Lịch tái khám do bác sĩ/lễ tân đặt: khách cần biết NGAY (Gmail + app) và được nhắc
     // lại trước giờ hẹn - trước đây nhánh này không gửi gì cả.
     await this.notificationsService.scheduleAppointmentReminder({
       appointment: created,

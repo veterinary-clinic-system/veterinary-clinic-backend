@@ -34,7 +34,7 @@ export interface NotificationDispatcher {
   isSimulated(): boolean;
 
   /**
-   * false khi kênh chắc chắn không gửi được vì THIẾU cấu hình (chưa có token Zalo/template
+   * false khi kênh chắc chắn không gửi được vì THIẾU cấu hình (chưa có SMTP/template
    * ZNS). Tạo dòng cho kênh đó chỉ sinh 5 lượt thử vô ích và báo khách "sẽ thử lại" sai sự thật.
    */
   isConfigured(channel: NotificationChannel): boolean;

@@ -141,7 +141,6 @@ describe('AiChatAgentService', () => {
         notifications: {
           simulated: false,
           deliveries: [
-            { channel: 'ZALO', recipient: dto.phone, status: 'SENT', error: null },
             ...(dto.email
               ? [{ channel: 'EMAIL', recipient: dto.email, status: 'SENT', error: null }]
               : []),
@@ -273,13 +272,18 @@ describe('AiChatAgentService', () => {
     const text = __testing.describeDeliveries({
       simulated: false,
       deliveries: [
-        { channel: 'ZALO', recipient: '0911111111', status: 'SENT', error: null },
         { channel: 'EMAIL', recipient: 'a@b.vn', status: 'SENT', error: null },
         { channel: 'PUSH', recipient: '0911111111', status: 'SENT', error: null },
       ],
     } as never);
-    expect(text).toContain('qua Zalo (0911111111), Gmail (a@b.vn) và thông báo trên app.');
+    expect(text).toContain('qua Gmail (a@b.vn) và thông báo trên app.');
     expect(text).not.toContain('PUSH');
+  });
+
+  it('không có kênh nào (không email, chưa cài app): báo lễ tân gọi xác nhận', () => {
+    const text = __testing.describeDeliveries({ simulated: false, deliveries: [] } as never);
+    expect(text).toContain('Lễ tân sẽ gọi điện xác nhận');
+    expect(text).not.toContain('Zalo');
   });
 
   it('đủ thông tin: tóm tắt và chờ xác nhận, chưa ghi lịch cho tới khi khách bấm Xác nhận', async () => {
@@ -369,7 +373,7 @@ describe('AiChatAgentService', () => {
     expect(done.booking?.doctorName).toBe('BS. Lê Văn An');
     expect(done.reply).toContain('Bác sĩ khám: **BS. Lê Văn An**');
     expect(done.reply).not.toContain('đã có hồ sơ tại phòng khám mang tên');
-    expect(done.reply).toContain('Zalo (0912345678)');
+    expect(done.reply).not.toContain('Zalo');
     expect(done.reply).toContain('Gmail (an.nguyen@gmail.com)');
     // Đặt xong: bỏ thông tin lịch hẹn, giữ liên hệ cho lần sau.
     expect(done.draft).toEqual({

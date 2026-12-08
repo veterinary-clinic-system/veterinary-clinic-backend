@@ -59,7 +59,7 @@ export interface VaccinationReminderParams {
 
 export interface ChannelDelivery {
   channel: NotificationChannel;
-  /** Số điện thoại (Zalo) hoặc địa chỉ email (Gmail) đã nhận. */
+  /** Địa chỉ email (Gmail) hoặc số điện thoại (thông báo app) đã nhận. */
   recipient: string;
   status: NotificationStatus;
   error: string | null;
@@ -89,14 +89,12 @@ export function formatAppointmentTime(date: Date): string {
 }
 
 /**
- * Kênh gửi tới KHÁCH HÀNG: Zalo theo số điện thoại (luôn có), cộng Gmail khi khách có
- * email. Mỗi kênh là một dòng `notifications` riêng nên trạng thái/lượt thử lại của
- * kênh này không kéo theo kênh kia (Zalo hỏng không làm email bị gửi lại).
+ * Kênh gửi tới KHÁCH HÀNG qua tin nhắn ngoài app: chỉ Gmail khi khách có email (đã bỏ
+ * Zalo). Thông báo trên app (PUSH) được thêm riêng trong `channelsFor` khi khách có máy
+ * đã đăng nhập. Mỗi kênh là một dòng `notifications` riêng.
  */
 export function customerChannels(recipientEmail?: string | null): NotificationChannel[] {
-  return recipientEmail
-    ? [NotificationChannel.ZALO, NotificationChannel.EMAIL]
-    : [NotificationChannel.ZALO];
+  return recipientEmail ? [NotificationChannel.EMAIL] : [];
 }
 
 @Injectable()
@@ -114,7 +112,7 @@ export class NotificationsService {
   ) {}
 
   /**
-   * Zalo (+ Gmail) như cũ, cộng PUSH khi chủ nuôi đã đăng nhập app trên ít nhất một máy.
+   * Gmail (nếu có email), cộng PUSH khi chủ nuôi đã đăng nhập app trên ít nhất một máy.
    * Kênh thiếu cấu hình bị bỏ (xem `isConfigured`).
    */
   private async channelsFor(
@@ -335,7 +333,7 @@ export class NotificationsService {
   }
 
   /**
-   * Tin về tài khoản (mã khôi phục mật khẩu...) gửi thẳng qua Zalo (+ Gmail nếu có), không
+   * Tin về tài khoản (mã khôi phục mật khẩu...) gửi thẳng qua Gmail (nếu có), không
    * qua push: người quên mật khẩu chưa đăng nhập app. Không lưu vào `notifications` vì bảng
    * đó gắn với lịch hẹn, và không vào hộp thông báo (mã chỉ dùng một lần).
    */
@@ -394,6 +392,13 @@ export class NotificationsService {
   }
 
   private async dispatch(notification: Notification): Promise<Notification> {
+    // Thông báo Zalo tạo trước khi bỏ kênh này: đóng lại, không gửi và không thử lại.
+    if (notification.channel === NotificationChannel.ZALO) {
+      notification.status = NotificationStatus.FAILED;
+      notification.attemptCount = MAX_SEND_ATTEMPTS;
+      notification.errorMessage = 'Kênh Zalo đã ngừng sử dụng';
+      return this.notificationsRepository.save(notification);
+    }
     const provider = this.providerRegistry.resolve(notification.channel);
     let result;
     try {

@@ -72,7 +72,7 @@ export class VaccinationReminderService {
       }
     });
 
-    // Gửi cho chủ nuôi qua Zalo + Gmail SAU khi transaction commit, và chỉ cho mũi tiêm
+    // Gửi cho chủ nuôi qua Gmail + thông báo app SAU khi transaction commit, và chỉ cho mũi tiêm
     // vừa ghi outbox lần đầu: cron quét cửa sổ `leadDays` ngày nên cùng một mũi tiêm
     // khớp nhiều ngày liền - dedupeKey của outbox là thứ giữ cho khách chỉ nhận MỘT tin.
     for (const row of fresh) {
