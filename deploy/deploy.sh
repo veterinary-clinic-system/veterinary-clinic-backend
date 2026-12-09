@@ -62,5 +62,7 @@ else
   fi
 fi
 
-docker image prune -f >/dev/null
+# Bỏ cả image cũ không còn container nào dùng (mỗi lần deploy kéo image mới đa kiến trúc,
+# chỉ prune image "dangling" thì ổ đĩa vẫn đầy dần).
+docker image prune -af --filter "until=72h" >/dev/null || true
 echo "==> $service deployed: $image"
