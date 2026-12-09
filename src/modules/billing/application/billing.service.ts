@@ -22,7 +22,7 @@ import {
   InventoryTransactionType,
 } from '@/shared/common/enums/inventory-transaction-type.enum';
 import { ItemType } from '@/shared/common/enums/item-type.enum';
-import { PaymentMethod } from '@/shared/common/enums/payment-method.enum';
+import { PaymentMethod, isGatewayMethod } from '@/shared/common/enums/payment-method.enum';
 import { PrescriptionStatus } from '@/shared/common/enums/prescription-status.enum';
 import { PaginatedResultDto } from '@/shared/common/dto/paginated-result.dto';
 import { PayInvoiceDto } from '@/modules/billing/presentation/dto/pay-invoice.dto';
@@ -269,14 +269,19 @@ export class BillingService {
       throw new ConflictException('Hoá đơn không còn số dư phải thu');
     }
 
-    const result = await this.paymentProvider.charge({
-      invoiceId: invoice.id,
-      amount,
-      method: dto.paymentMethod,
-    });
+    // Chỉ thanh toán QR mới đi qua cổng thanh toán (SePay/VNPay). Tiền mặt thu tại quầy
+    // được ghi nhận ngay: trước đây mọi phương thức đều qua cổng nên khi PAYMENT_PROVIDER=sepay,
+    // bấm "Xác nhận đã thu tiền mặt" lại sinh mã QR và báo "chờ thanh toán tại cổng".
+    if (isGatewayMethod(dto.paymentMethod)) {
+      const result = await this.paymentProvider.charge({
+        invoiceId: invoice.id,
+        amount,
+        method: dto.paymentMethod,
+      });
 
-    if (!result.settled) {
-      throw new PaymentPendingException(result.redirectUrl!);
+      if (!result.settled) {
+        throw new PaymentPendingException(result.redirectUrl!);
+      }
     }
 
     await this.paymentsService.record({
