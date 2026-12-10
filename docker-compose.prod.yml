@@ -100,6 +100,8 @@ services:
     environment:
       NODE_ENV: production
       TZ: Asia/Ho_Chi_Minh
+      # Worker chi ho tro che do log; email that do api gui. Khong de prod.env (live) ghi de.
+      NOTIFICATION_PROVIDER: log
       DATABASE_URL: ${DATABASE_URL:-}
       DB_HOST: ${DB_HOST:-postgres}
       DB_PORT: ${DB_PORT:-5432}
