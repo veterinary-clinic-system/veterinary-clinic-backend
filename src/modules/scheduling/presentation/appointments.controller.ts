@@ -227,7 +227,9 @@ export class AppointmentsController {
     return this.appointmentsService.deleteDoctorAbsence(id, actor);
   }
 
-  @RequirePermissions(Permission.APPOINTMENT_CREATE)
+  // Bác sĩ hẹn tái khám ngay trong phiếu khám: chỉ cần quyền cập nhật lịch hẹn (bác sĩ có sẵn),
+  // không đòi APPOINTMENT_CREATE (quyền tạo lịch tuỳ ý của lễ tân).
+  @RequirePermissions(Permission.APPOINTMENT_UPDATE)
   @Post(':id/follow-up')
   scheduleFollowUp(
     @Param('id', ParseUUIDPipe) id: string,

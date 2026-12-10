@@ -31,7 +31,7 @@ vẫn tự chạy khi container api khởi động (`npm run start:prod`).
 
 1. **Chuẩn bị máy chủ EC2 Ubuntu mới** (chỉ chạy một lần sau khi SSH vào máy chủ):
    ```bash
-   ssh -i KHANH02.pem ubuntu@56.10.188.150
+   ssh -i KHANH02.pem ubuntu@52.221.234.1
    # Hoặc copy deploy/setup-ec2.sh lên máy chủ rồi chạy:
    bash setup-ec2.sh
    ```
@@ -40,7 +40,7 @@ vẫn tự chạy khi container api khởi động (`npm run start:prod`).
 2. **Khoá SSH & Secret/biến trên GitHub** — đặt ở cấp organization `veterinary-clinic-system`
    (Settings → Secrets and variables → Actions) để cả ba repo dùng chung:
    - Secret `LIGHTSAIL_SSH_KEY`: toàn bộ nội dung file `.pem` (ví dụ `KHANH02.pem`).
-   - Variable `LIGHTSAIL_HOST`: `56.10.188.150` (IP public / Elastic IP của EC2).
+   - Variable `LIGHTSAIL_HOST`: `52.221.234.1` (IP public / Elastic IP của EC2).
    - Variable `LIGHTSAIL_USER` (tuỳ chọn, mặc định `ubuntu`).
    - Variable `VCMS_DIR` (tuỳ chọn, mặc định `~/vcms/veterinary-clinic-backend`): thư mục
      chứa `docker-compose.prod.yml` trên máy chủ.
